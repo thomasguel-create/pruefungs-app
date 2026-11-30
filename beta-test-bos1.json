@@ -6,7 +6,7 @@
     "leave_mode": "warn",
     "writing_mode": "digital",
     "keyboard_gaps": true,
-    "keyboard_writing": false,
+    "keyboard_writing": true,
     "aids": "keine"
   },
   "parts": [
@@ -203,8 +203,21 @@
     {
       "id": "D",
       "title": "D  Reflexion (auf Deutsch)",
-      "instructions": "Beantworte die Fragen ehrlich und ausführlich. Hier gibt es keine Punkte, aber deine Antworten helfen, die App zu verbessern.",
+      "instructions": "Beantworte die Fragen ehrlich und ausführlich. Hier gibt es keine Punkte, aber deine Antworten helfen, die App zu verbessern. Umlaute: a, o, u oder s gedrückt halten (ä, ö, ü, ß).",
       "items": [
+        {
+          "id": "D0",
+          "type": "mc",
+          "prompt": "Auf welchem Gerät schreibst du den Test?",
+          "options": [
+            "iPhone",
+            "Android-Handy",
+            "Tablet (iPad o. Ä.)",
+            "Laptop"
+          ],
+          "solution": 0,
+          "points": 0
+        },
         {
           "id": "D1",
           "type": "mc",

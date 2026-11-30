@@ -25,6 +25,9 @@
     ]
   };
 
+  // Umlaute wie am iPhone: Taste gedrückt halten
+  const VARIANTS = { a: 'ä', o: 'ö', u: 'ü', s: 'ß' };
+  const LONG_MS = 400;
   let kb = null, target = null, mode = 'gap', page = 'abc', shift = 0; // shift: 0 aus, 1 einmal, 2 Feststelltaste
   let lastShiftTap = 0;
   const fields = new Set();
@@ -122,11 +125,12 @@
     // Zeichen werden sofort beim Antippen geschrieben; nur die Leertaste wartet aufs Loslassen
     // (gedrückt halten = Cursor verschieben).
     const touches = new Map();
+    // Noch gedrückte Leertaste bzw. Umlaut-Taste zuerst schreiben, wenn schon der nächste Finger kommt
     function flushSpaces(exceptId) {
       for (const [id, t] of touches) {
-        if (id !== exceptId && t.k === '#space' && !t.trackpad && !t.done) {
-          clearTimeout(t.holdT); t.done = true; press('#space', false);
-        }
+        if (id === exceptId || t.done) continue;
+        if (t.k === '#space' && !t.trackpad) { clearTimeout(t.holdT); t.done = true; press('#space', false); }
+        else if (t.deferred) { clearTimeout(t.holdT); t.done = true; press(t.long ? VARIANTS[t.k] : t.k, false); }
       }
     }
     // Keine toten Stellen: jede Berührung zählt für die nächstgelegene Taste (wie am iPhone)
@@ -154,6 +158,15 @@
         t.holdT = setTimeout(() => { t.repT = setInterval(backspace, 70); }, 450);
       } else if (k === '#space') {
         t.holdT = setTimeout(() => { if (!t.done) { t.trackpad = true; b.classList.add('track'); } }, 350);
+      } else if (page === 'abc' && VARIANTS[k]) {
+        // a/o/u/s: erst beim Loslassen schreiben; lange gedrückt = Umlaut
+        t.deferred = true;
+        t.holdT = setTimeout(() => {
+          if (t.done) return;
+          t.long = true;
+          const v = VARIANTS[k];
+          b.dataset.l = shift && v !== 'ß' ? v.toUpperCase() : v; // Vorschau zeigt den Umlaut
+        }, LONG_MS);
       } else {
         press(k, false); t.done = true;
       }
@@ -171,6 +184,8 @@
       t.b.classList.remove('down', 'track');
       if (e.type === 'pointercancel') return;
       if (t.k === '#space' && !t.trackpad && !t.done) press('#space', false);
+      if (t.deferred && !t.done) { t.done = true; press(t.long ? VARIANTS[t.k] : t.k, false); }
+      if (t.deferred && t.b.dataset.l !== undefined) t.b.dataset.l = label(t.k);
     };
     kb.addEventListener('pointerup', end);
     kb.addEventListener('pointercancel', end);
@@ -200,7 +215,7 @@
     }
     // normales Zeichen
     let ch = k;
-    if (page === 'abc' && shift) ch = k.toUpperCase();
+    if (page === 'abc' && shift && ch !== 'ß') ch = k.toUpperCase();
     insert(ch);
     if (page === 'abc' && shift === 1) { shift = 0; render(); }
     if (page !== 'abc' && ch === "'") { page = 'abc'; render(); } // wie am iPhone: nach Apostroph zurück zu Buchstaben

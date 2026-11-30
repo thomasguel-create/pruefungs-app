@@ -302,6 +302,7 @@
             await loadAttempts(); el.codes.dataset.built = ''; renderLive();
           } }, attempts.length ? 'weitere Codes erzeugen' : 'Codes erzeugen'),
           h('span', { class: 'spacer' }),
+          h('button', { class: 'secondary small', disabled: !attempts.length, onclick: openBeamer }, 'Codes am Beamer zeigen'),
           h('button', { class: 'secondary small', disabled: !attempts.length, onclick: printCodes }, 'Codezettel drucken')));
     }
 
@@ -366,6 +367,7 @@
   }
 
   function renderTiles() {
+    renderBeamer();
     if (!el.table || dragging || tab !== 'live') return;
     // Ton und Aufblinken bei neuem Verlassen
     for (const a of attempts) {
@@ -429,6 +431,35 @@
       editSeats ? h('div', { class: 'row small muted', style: 'margin:6px 0' }, 'Kacheln mit der Maus auf einen anderen Platz ziehen. Spalten: ', colsIn) : null,
       attempts.length ? grid : h('p', { class: 'muted', text: 'Noch keine Codes erzeugt.' }),
       h('p', { class: 'small muted', text: 'Rot blinkend: gerade nicht auf der Seite · Orange: war schon weg · Grün: schreibt · Blau: abgegeben · Zahl oben rechts: wie oft verlassen. Namen und Sitzplan bleiben nur in diesem Browser.' }));
+  }
+
+  // ----- Codes am Beamer -----
+  let beamer = null;
+  function openBeamer() {
+    beamer = h('div', { class: 'beamer' });
+    document.body.append(beamer);
+    document.addEventListener('keydown', escBeamer);
+    renderBeamer();
+  }
+  function escBeamer(e) { if (e.key === 'Escape') closeBeamer(); }
+  function closeBeamer() { if (beamer) beamer.remove(); beamer = null; document.removeEventListener('keydown', escBeamer); }
+  function renderBeamer() {
+    if (!beamer) return;
+    const list = attempts.slice().sort((x, y) => {
+      const a = nameOf(x), b = nameOf(y);
+      if (a && b) return a.localeCompare(b, 'de'); if (a) return -1; if (b) return 1; return x.label.localeCompare(y.label);
+    });
+    const joined = attempts.filter(a => a.status !== 'new').length;
+    rc(beamer,
+      h('div', { class: 'row' },
+        h('div', null, h('div', { class: 'blink-url', text: STUDENT_URL.replace(/^https?:\/\//, '') }),
+          h('div', { class: 'muted', text: 'Seite öffnen und deinen Code eingeben · ' + joined + ' von ' + attempts.length + ' angemeldet' })),
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'secondary', onclick: closeBeamer }, 'Schließen (Esc)')),
+      h('div', { class: 'bgrid' }, list.map(a => h('div', { class: 'bcard' + (a.status !== 'new' ? ' done' : '') },
+        h('div', { class: 'bname', text: nameOf(a) || 'Nr. ' + a.label }),
+        h('div', { class: 'bcode', text: a.code }),
+        a.status !== 'new' ? h('div', { class: 'small', text: '✓ angemeldet' }) : null))));
   }
 
   function tileMenu(a) {
@@ -703,6 +734,7 @@
         h('button', { class: 'small', onclick: async () => { const { error } = await sb.rpc('teacher_regrade', { p_exam: cur.id }); if (error) return alert(error.message); await loadAttempts(); renderEval(); } }, 'Neu berechnen'),
         h('button', { class: 'secondary small', onclick: exportResults }, 'Ergebnisse (CSV)'),
         h('button', { class: 'secondary small', onclick: exportLog }, 'Protokoll (CSV)'),
+        h('button', { class: 'small', onclick: exportForClaude }, 'Für Claude exportieren'),
         items.some(i => i.type === 'writing') ? h('button', { class: 'secondary small', onclick: exportWriting }, 'Texte (TXT)') : null,
         h('button', { class: 'secondary small', disabled: !sub.length, onclick: () => printReturn(sub) }, 'Alle Rückgabe-Fassungen drucken'),
         h('span', { class: 'spacer' }),
@@ -730,6 +762,75 @@
     });
     download('Noten ' + fileSafe(cur.title) + ' ' + fileSafe(cur.class_label) + '.csv', csv([head, ...rows]), 'text/csv;charset=utf-8');
   }
+  async function exportForClaude() {
+    const withNames = confirm('Namen mit exportieren?\n\nOK = mit Namen, Abbrechen = nur Nummern (empfohlen, wenn du die Datei an Claude gibst).');
+    const items = allItems(cur);
+    const ids = attempts.map(a => a.id);
+    const { data: evs, error } = ids.length ? await sb.from('events').select('*').in('attempt_id', ids).order('server_time') : { data: [] };
+    if (error) return alert('Fehler: ' + error.message);
+    const N = LS.get('names_' + cur.id, {});
+    const who = a => 'Nr. ' + a.label + (withNames && N[a.id] ? ' (' + N[a.id] + ')' : '');
+    const cell = v => String(v == null ? '' : v).replace(/\|/g, '/').replace(/\n+/g, ' ');
+    const sec = ms => { const s = Math.round(ms / 1000); return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s'; };
+    const choice = items.filter(i => i.type === 'mc' && itemMax(i) === 0);   // z. B. Gerät, Rolle
+    const texts = items.filter(i => i.type === 'writing');
+    const scored = items.filter(i => itemMax(i) > 0);
+    const autoMax = scored.filter(i => i.type !== 'writing').reduce((x, i) => x + itemMax(i), 0);
+    const stat = a => {
+      const e = evs.filter(x => x.attempt_id === a.id);
+      const ret = e.filter(x => x.type === 'return' && !(x.detail && x.detail.kurz));
+      return {
+        leaves: a.leave_count, away: ret.reduce((x, r) => x + (r.duration_ms || 0), 0),
+        blur: e.filter(x => x.type === 'blur').length, paste: e.filter(x => x.type === 'paste' || x.type === 'copy').length,
+        big: e.filter(x => x.type === 'big_input').length, reload: e.filter(x => x.type === 'reload').length,
+        fs: e.filter(x => x.type === 'fullscreen_exit').length, sw: e.filter(x => x.type === 'device_switch').length, e
+      };
+    };
+    let md = '# Auswertung: ' + cur.title + (cur.class_label ? ' (' + cur.class_label + ')' : '') + '\n\n';
+    md += 'Exportiert am ' + fmtD(new Date().toISOString()) + ' · ' + attempts.length + ' Codes, ' + attempts.filter(a => a.status === 'submitted').length + ' abgegeben · Modus beim Verlassen: ' + ((cur.settings || {}).leave_mode || 'warn') + '\n\n';
+    md += '## Aufgaben und Lösungen\n\n';
+    for (const it of items) {
+      const p = itemMax(it);
+      md += '- **' + it.n + '. ' + it.id + '** (' + it.type + (p ? ', ' + p + ' P.' : ', ohne Punkte') + '): ' + cell(it.prompt) + (solutionText(it) ? ' → Lösung: ' + solutionText(it) : '') + '\n';
+    }
+    md += '\n## Übersicht pro Schüler\n\n';
+    const head = ['Schüler', ...choice.map(c => cell(c.prompt)), 'Status', 'Punkte (/' + autoMax + ')', 'Verlassen', 'Zeit weg gesamt', 'Fokus kurz weg', 'Kopieren/Einfügen versucht', 'auffällige Eingaben', 'neu geladen', 'Gerätewechsel'];
+    md += '| ' + head.join(' | ') + ' |\n|' + head.map(() => '---').join('|') + '|\n';
+    for (const a of attempts) {
+      const t = stat(a);
+      const row = [who(a), ...choice.map(c => { const v = (a.answers || {})[c.id]; return typeof v === 'number' ? (c.options || [])[v] : '–'; }),
+        a.status === 'submitted' ? 'abgegeben ' + fmtHM(a.submitted_at) + (a.late ? ' (nach Zeitende)' : '') : a.status,
+        a.auto_total == null ? '–' : String(a.auto_total).replace('.', ','), t.leaves, t.away ? sec(t.away) : '0', t.blur, t.paste, t.big, t.reload, t.sw];
+      md += '| ' + row.map(cell).join(' | ') + ' |\n';
+    }
+    md += '\n## Antworten pro Schüler (Punkte in Klammern)\n\n';
+    for (const a of attempts.filter(x => x.status !== 'new')) {
+      md += '### ' + who(a) + '\n\n';
+      for (const it of scored.filter(i => i.type !== 'writing')) {
+        const p = (a.auto_scores || {})[it.id];
+        md += '- ' + it.n + '. ' + cell(answerText(it, (a.answers || {})[it.id], a)) + ' (' + (p == null ? '–' : String(p).replace('.', ',')) + '/' + itemMax(it) + ')\n';
+      }
+      const t = stat(a);
+      const log = t.e.filter(x => ['leave', 'return', 'blur', 'paste', 'copy', 'big_input', 'reload', 'device_switch'].includes(x.type))
+        .map(x => fmtT(x.client_time || x.server_time) + ' ' + x.type + (x.duration_ms != null ? ' ' + sec(x.duration_ms) : '') + (x.detail && x.detail.art ? ' (' + x.detail.art + ')' : '') + (x.detail && x.detail.kurz ? ' (sehr kurz)' : ''));
+      if (log.length) md += '- Protokoll: ' + log.join('; ') + '\n';
+      md += '\n';
+    }
+    if (texts.length) {
+      md += '## Texte\n\n';
+      for (const it of texts) {
+        md += '### ' + it.n + '. ' + cell(it.prompt) + '\n\n';
+        for (const a of attempts.filter(x => x.status !== 'new')) {
+          const v = ((a.answers || {})[it.id] || '').trim();
+          const role = choice.length ? choice.map(c => { const x = (a.answers || {})[c.id]; return typeof x === 'number' ? (c.options || [])[x] : null; }).filter(Boolean).join(', ') : '';
+          md += '- **' + who(a) + (role ? ' – ' + role : '') + ':** ' + (v ? cell(v) : '(leer)') + '\n';
+        }
+        md += '\n';
+      }
+    }
+    download('Auswertung ' + fileSafe(cur.title) + ' ' + fileSafe(cur.class_label) + '.md', md, 'text/markdown;charset=utf-8');
+  }
+
   async function exportLog() {
     const ids = attempts.map(a => a.id);
     const { data, error } = await sb.from('events').select('*').in('attempt_id', ids).order('server_time');

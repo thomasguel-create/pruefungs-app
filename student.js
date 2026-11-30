@@ -72,7 +72,8 @@
     for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : String(kid));
     return el;
   }
-  function screen(...kids) { app.replaceChildren(h('div', { class: 'wrap' }, ...kids)); window.scrollTo(0, 0); }
+  function versionTag() { return h('p', { class: 'small muted center', text: 'Version ' + (CFG.VERSION || '?') }); }
+  function screen(...kids) { app.replaceChildren(h('div', { class: 'wrap' }, ...kids, versionTag())); window.scrollTo(0, 0); }
   function toast(msg) {
     const t = h('div', { class: 'toast', text: msg }); document.body.append(t); setTimeout(() => t.remove(), 3500);
   }
@@ -290,7 +291,7 @@
       body.append(sec);
     }
     ui.submitBtn = h('button', { class: 'big', onclick: confirmSubmit }, 'Abgeben');
-    body.append(h('div', { class: 'card' }, ui.submitBtn));
+    body.append(h('div', { class: 'card' }, ui.submitBtn), versionTag());
     ui.fsbar = h('div', { class: 'fsbar hidden' },
       h('button', { onclick: requestFs }, 'Zurück in den Vollbildmodus'));
     app.replaceChildren(head, body, ui.fsbar);

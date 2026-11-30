@@ -70,6 +70,7 @@
     window.addEventListener('afterprint', done);
     setTimeout(() => window.print(), 100);
   }
+  function rc(node, ...kids) { node.replaceChildren(...kids.flat().filter(k => k != null && k !== false)); }
   function fileSafe(s) { return String(s || '').replace(/[\/\\:*?"<>|]/g, '').trim(); }
 
   // ---------- Login ----------
@@ -153,12 +154,18 @@
           let sol = '';
           if (it.type === 'gap') { if (!Array.isArray(it.solutions) || !it.solutions.length) problems.push(it.id + ': Lösungen fehlen'); sol = (it.solutions || []).join('  |  '); auto += pts; }
           else if (it.type === 'mc') { if (!Array.isArray(it.options) || typeof it.solution !== 'number' || it.solution < 0 || it.solution >= it.options.length) problems.push(it.id + ': Optionen/Lösung prüfen'); sol = String.fromCharCode(97 + it.solution) + ') ' + ((it.options || [])[it.solution] || '?'); auto += pts; }
-          else if (it.type === 'tf') { if (typeof it.solution !== 'boolean') problems.push(it.id + ': Lösung true/false fehlt'); sol = it.solution ? 'True' : 'False'; auto += pts; }
+          else if (it.type === 'tf') {
+            if (typeof it.solution !== 'boolean') problems.push(it.id + ': Lösung true/false fehlt');
+            const lp = Number(it.line_points || 0);
+            if (lp > 0 && (!Array.isArray(it.lines) || !it.lines.length)) problems.push(it.id + ': Zeilenlösung fehlt');
+            sol = (it.solution ? 'True' : 'False') + (lp > 0 ? '  ·  Zeile: ' + (it.lines || []).join(' | ') + ' (+' + lp + ' P.)' : '');
+            auto += pts + lp;
+          }
           else if (it.type === 'writing') { sol = '(Lehrkraft bewertet)'; writing += pts; }
           else problems.push(it.id + ': unbekannter Typ ' + it.type);
           return h('tr', null, h('td', { text: n + '.' }), h('td', { text: it.id }), h('td', { text: it.type }),
             h('td', null, it.prompt || '', it.options ? h('div', { class: 'small muted', text: it.options.map((o, i) => String.fromCharCode(97 + i) + ') ' + o).join('   ') }) : null),
-            h('td', { class: 'sol', text: sol }), h('td', { text: pts }));
+            h('td', { class: 'sol', text: sol }), h('td', { text: pts + Number(it.line_points || 0) }));
         });
         return h('div', null, h('h3', { text: p.title || '(ohne Titel)' }),
           p.text ? h('details', null, h('summary', { text: 'Lesetext anzeigen' }), h('pre', { style: 'white-space:pre-wrap', text: p.text })) : null,
@@ -193,7 +200,7 @@
     cur = data;
     await loadAttempts();
     renderExam();
-    poll = setInterval(async () => { if (tab === 'live') { await refreshExam(); await loadAttempts(); renderLive(); } }, 4000);
+    poll = setInterval(async () => { if (tab === 'live') { await refreshExam(); await loadAttempts(); renderLive(); } }, 3000);
   }
   function stopPoll() { clearInterval(poll); poll = null; }
   async function refreshExam() {
@@ -229,7 +236,7 @@
     el.flow = h('div', { class: 'card' });
     el.codes = h('div', { class: 'card' });
     el.table = h('div', { class: 'card' });
-    el.body.replaceChildren(el.flow, el.settings, el.codes, el.table);
+    el.body.replaceChildren(el.flow, el.table, el.codes, el.settings);
     renderLive();
   }
 
@@ -298,35 +305,157 @@
           h('button', { class: 'secondary small', disabled: !attempts.length, onclick: printCodes }, 'Codezettel drucken')));
     }
 
-    // Live-Tabelle
-    const rows = attempts.map(a => {
-      const s = liveStatus(a);
-      const orph = orphans.filter(o => o.attempt_id === a.id);
-      const acts = h('div', { class: 'row' },
-        h('button', { class: 'secondary small', onclick: () => showLog(a) }, 'Protokoll'),
-        (a.status === 'active' || a.status === 'paused') ? h('button', { class: 'secondary small', onclick: () => togglePause(a) }, a.status === 'paused' ? 'Freigeben' : 'Pausieren') : null,
-        a.status !== 'submitted' ? h('button', { class: 'secondary small', onclick: () => addTime(a) }, '+ Zeit') : null,
-        a.status !== 'submitted' && a.status !== 'new' ? h('button', { class: 'secondary small', onclick: () => switchDevice(a) }, 'Gerät wechseln') : null,
-        orph.length ? h('button', { class: 'small danger', onclick: () => showOrphans(a, orph) }, 'Fassung altes Gerät') : null);
-      return h('tr', { class: a.leave_count >= 2 && a.status !== 'submitted' ? 'alert' : '' },
-        h('td', { text: a.label }), h('td', { style: 'font-family:monospace', text: a.code }),
-        h('td', null, h('span', { class: 'pill ' + s.c, text: s.t }), a.late ? h('div', { class: 'small wrong', text: 'nach Zeitende eingegangen' }) : null),
-        h('td', { text: a.leave_count }),
-        h('td', { class: 'small', text: a.answers_saved_at ? fmtT(a.answers_saved_at) : '–' }),
-        h('td', { class: 'small', text: a.extra_minutes ? '+' + a.extra_minutes + ' Min.' : '' }),
-        h('td', null, acts));
-    });
+    renderTiles();
+  }
+
+  // ----- Kacheln (Sitzplan) -----
+  // Namen und Sitzplan liegen nur in diesem Browser (localStorage), nie auf dem Server.
+  const LS = {
+    get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
+  };
+  const names = () => LS.get('names_' + cur.id, {});
+  const nameOf = a => names()[a.id] || '';
+  function setName(a, v) { const n = names(); if (v) n[a.id] = v; else delete n[a.id]; LS.set('names_' + cur.id, n); }
+  let editSeats = false, dragging = null;
+  const prevLeave = {}, prevHidden = {}, flashUntil = {};
+  let audioCtx = null;
+  const soundOn = () => LS.get('sound', true);
+  function beep() {
+    if (!soundOn()) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = 'sine'; o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination);
+      const t = audioCtx.currentTime;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+      o.start(t); o.stop(t + 0.4);
+    } catch (e) { }
+  }
+  // Browser erlauben Ton erst nach einem Klick auf der Seite
+  document.addEventListener('click', () => { if (soundOn() && !audioCtx) { try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { } } }, { once: true });
+
+  function tileState(a) {
+    if (a.status === 'submitted') return { c: 'blue', t: 'abgegeben ' + fmtHM(a.submitted_at) };
+    if (a.status === 'new') return { c: 'gray', t: 'nicht angemeldet' };
+    if (cur.status === 'closed') return { c: 'amber', t: 'Abgabe ausstehend' };
+    if (a.status === 'paused') return { c: 'red', t: 'pausiert' };
+    if (a.visibility === 'hidden' && a.hidden_since) return { c: 'red blink', t: 'weg seit ' + ago(a.hidden_since) };
+    const stale = a.last_seen && Date.now() - Date.parse(a.last_seen) > 30000;
+    if (stale) return { c: 'amber', t: 'Verbindung unklar (' + ago(a.last_seen) + ')' };
+    if (a.status === 'joined') return { c: 'gray', t: 'wartet auf Start' };
+    if (a.leave_count > 0) return { c: 'amber', t: 'schreibt (war weg)' };
+    return { c: 'green', t: 'schreibt' };
+  }
+
+  function seats() {
+    const cols = LS.get('cols_' + cur.id, 6);
+    const pos = LS.get('seat_' + cur.id, {});
+    const used = new Set(Object.values(pos));
+    let free = 0;
+    for (const a of attempts) {
+      if (pos[a.id] == null) { while (used.has(free)) free++; pos[a.id] = free; used.add(free); }
+    }
+    LS.set('seat_' + cur.id, pos);
+    const max = Math.max(-1, ...Object.values(pos));
+    let cells = Math.ceil((max + 1) / cols) * cols;
+    if (editSeats) cells += cols; // eine freie Reihe zum Umsetzen
+    return { cols, pos, cells: Math.max(cells, cols) };
+  }
+
+  function renderTiles() {
+    if (!el.table || dragging || tab !== 'live') return;
+    // Ton und Aufblinken bei neuem Verlassen
+    for (const a of attempts) {
+      const hidden = a.visibility === 'hidden' && !!a.hidden_since && a.status !== 'submitted';
+      if (prevLeave[a.id] != null && a.leave_count > prevLeave[a.id]) { flashUntil[a.id] = Date.now() + 8000; beep(); }
+      else if (hidden && prevHidden[a.id] === false) beep();
+      prevLeave[a.id] = a.leave_count; prevHidden[a.id] = hidden;
+    }
+    const { cols, pos, cells } = seats();
+    const byCell = {};
+    for (const a of attempts) byCell[pos[a.id]] = a;
+    const grid = h('div', { class: 'tiles' + (editSeats ? ' edit' : ''), style: 'grid-template-columns: repeat(' + cols + ', minmax(0, 1fr))' });
+    for (let i = 0; i < cells; i++) {
+      const a = byCell[i];
+      const cell = h('div', { class: 'cell', 'data-i': i });
+      if (editSeats) {
+        cell.addEventListener('dragover', e => { e.preventDefault(); cell.classList.add('over'); });
+        cell.addEventListener('dragleave', () => cell.classList.remove('over'));
+        cell.addEventListener('drop', e => {
+          e.preventDefault(); cell.classList.remove('over');
+          const id = dragging; dragging = null; if (!id) return;
+          const p = LS.get('seat_' + cur.id, {});
+          const from = p[id], other = Object.keys(p).find(k => p[k] === i);
+          p[id] = i; if (other && other !== id) p[other] = from;
+          LS.set('seat_' + cur.id, p); renderTiles();
+        });
+      }
+      if (a) {
+        const st = tileState(a);
+        const flash = flashUntil[a.id] && flashUntil[a.id] > Date.now() && !st.c.includes('red');
+        const orph = orphans.some(o => o.attempt_id === a.id);
+        const tile = h('div', { class: 'tile ' + st.c + (flash ? ' flash' : ''), draggable: editSeats ? 'true' : null },
+          a.leave_count ? h('span', { class: 'badge', text: a.leave_count }) : null,
+          h('div', { class: 'tnr', text: 'Nr. ' + a.label + (orph ? ' · ⚠' : '') + (a.late ? ' · spät' : '') }),
+          h('div', { class: 'tname', text: nameOf(a) || '—' }),
+          h('div', { class: 'tst', text: st.t + (a.extra_minutes ? ' · +' + a.extra_minutes + ' Min.' : '') }));
+        if (editSeats) {
+          tile.addEventListener('dragstart', e => { dragging = a.id; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', a.id); } catch (x) { } });
+          tile.addEventListener('dragend', () => { setTimeout(() => { if (dragging) { dragging = null; renderTiles(); } }, 50); });
+        } else tile.addEventListener('click', () => tileMenu(a));
+        cell.append(tile);
+      }
+      grid.append(cell);
+    }
     const sum = {
-      abgegeben: attempts.filter(a => a.status === 'submitted').length,
       schreibt: attempts.filter(a => a.status === 'active').length,
-      auffaellig: attempts.filter(a => a.leave_count > 0).length
+      weg: attempts.filter(a => a.visibility === 'hidden' && a.hidden_since && a.status !== 'submitted').length,
+      mit: attempts.filter(a => a.leave_count > 0).length,
+      ab: attempts.filter(a => a.status === 'submitted').length
     };
-    el.table.replaceChildren(
-      h('div', { class: 'row' }, h('h3', { text: 'Live' }), h('span', { class: 'spacer' }),
-        h('span', { class: 'small muted', text: sum.schreibt + ' schreiben · ' + sum.abgegeben + ' abgegeben · ' + sum.auffaellig + ' mit Verlassen · aktualisiert ' + fmtT(new Date().toISOString()) })),
-      attempts.length ? h('div', { class: 'scroll' }, h('table', null,
-        h('tr', null, ['Nr', 'Code', 'Status', 'Verlassen', 'zuletzt gespeichert', 'Zeit', ''].map(t => h('th', { text: t }))), rows))
-        : h('p', { class: 'muted', text: 'Noch keine Codes erzeugt.' }));
+    const colsIn = h('input', { type: 'number', min: '2', max: '12', value: cols, style: 'width:60px' });
+    colsIn.addEventListener('change', () => { LS.set('cols_' + cur.id, Math.max(2, Math.min(12, Number(colsIn.value) || 6))); renderTiles(); });
+    rc(el.table,
+      h('div', { class: 'row' },
+        h('h3', { text: 'Live' }),
+        h('span', { class: 'small muted', text: sum.schreibt + ' schreiben · ' + sum.weg + ' gerade weg · ' + sum.mit + ' mit Verlassen · ' + sum.ab + ' abgegeben · ' + fmtT(new Date().toISOString()) }),
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'secondary small', onclick: () => { LS.set('sound', !soundOn()); if (soundOn()) beep(); renderTiles(); } }, soundOn() ? '🔔 Ton an' : '🔕 Ton aus'),
+        h('button', { class: 'secondary small', onclick: editNames }, 'Namen eintragen'),
+        h('button', { class: (editSeats ? '' : 'secondary ') + 'small', onclick: () => { editSeats = !editSeats; renderTiles(); } }, editSeats ? 'Sitzplan fertig' : 'Sitzplan anordnen')),
+      editSeats ? h('div', { class: 'row small muted', style: 'margin:6px 0' }, 'Kacheln mit der Maus auf einen anderen Platz ziehen. Spalten: ', colsIn) : null,
+      attempts.length ? grid : h('p', { class: 'muted', text: 'Noch keine Codes erzeugt.' }),
+      h('p', { class: 'small muted', text: 'Rot blinkend: gerade nicht auf der Seite · Orange: war schon weg · Grün: schreibt · Blau: abgegeben · Zahl oben rechts: wie oft verlassen. Namen und Sitzplan bleiben nur in diesem Browser.' }));
+  }
+
+  function tileMenu(a) {
+    const orph = orphans.filter(o => o.attempt_id === a.id);
+    const nm = h('input', { type: 'text', value: nameOf(a), placeholder: 'Name', style: 'width:220px' });
+    let ov = null;
+    const close = () => ov && ov.remove();
+    ov = modal('Nr. ' + a.label + (nameOf(a) ? ' – ' + nameOf(a) : '') + ' · Code ' + a.code,
+      h('div', { class: 'row' }, nm, h('button', { class: 'small', onclick: () => { setName(a, nm.value.trim()); close(); renderTiles(); } }, 'Name speichern')),
+      h('p', { class: 'small muted', text: 'Status: ' + tileState(a).t + ' · Verlassen: ' + a.leave_count + ' · zuletzt gespeichert: ' + (a.answers_saved_at ? fmtT(a.answers_saved_at) : '–') }),
+      h('div', { class: 'row' },
+        h('button', { class: 'secondary', onclick: () => { close(); showLog(a); } }, 'Protokoll'),
+        (a.status === 'active' || a.status === 'paused') ? h('button', { class: 'secondary', onclick: () => { close(); togglePause(a); } }, a.status === 'paused' ? 'Freigeben' : 'Pausieren') : null,
+        a.status !== 'submitted' ? h('button', { class: 'secondary', onclick: () => { close(); addTime(a); } }, '+ Zeit') : null,
+        a.status !== 'submitted' && a.status !== 'new' ? h('button', { class: 'secondary', onclick: () => { close(); switchDevice(a); } }, 'Gerät wechseln') : null,
+        orph.length ? h('button', { class: 'danger', onclick: () => { close(); showOrphans(a, orph); } }, 'Fassung altes Gerät') : null));
+    setTimeout(() => nm.focus(), 50);
+  }
+
+  function editNames() {
+    const inputs = attempts.map(a => { const i = h('input', { type: 'text', value: nameOf(a), style: 'width:220px' }); i.dataset.id = a.id; return [a, i]; });
+    const ov = modal('Namen eintragen',
+      h('p', { class: 'small muted', text: 'Die Namen werden nur in diesem Browser gespeichert, nicht auf dem Server. Sie erscheinen auf den Kacheln und auf deiner Codeliste.' }),
+      h('table', null, h('tr', null, ['Nr', 'Code', 'Name'].map(t => h('th', { text: t }))),
+        inputs.map(([a, i]) => h('tr', null, h('td', { text: a.label }), h('td', { style: 'font-family:monospace', text: a.code }), h('td', null, i)))),
+      h('div', { style: 'height:10px' }),
+      h('button', { onclick: () => { for (const [a, i] of inputs) setName(a, i.value.trim()); ov.remove(); renderTiles(); } }, 'Speichern'));
   }
 
   function liveStatus(a) {
@@ -412,47 +541,96 @@
     const list = h('div', { class: 'pagebreak' },
       h('h2', { text: 'Codeliste (nur für die Lehrkraft): ' + title }),
       h('table', null, h('tr', null, ['Nr', 'Code', 'Name'].map(t => h('th', { text: t }))),
-        attempts.map(a => h('tr', null, h('td', { text: a.label }), h('td', { style: 'font-family:monospace', text: a.code }), h('td', { text: '______________________________' })))));
+        attempts.map(a => h('tr', null, h('td', { text: a.label }), h('td', { style: 'font-family:monospace', text: a.code }), h('td', { text: nameOf(a) || '______________________________' })))));
     const slips = h('div', { class: 'slips' }, attempts.map(a => h('div', { class: 'slip' },
-      h('div', { class: 'small', text: title + ' · Nr. ' + a.label }),
+      h('div', { class: 'small', text: title + ' · Nr. ' + a.label + (nameOf(a) ? ' · ' + nameOf(a) : '') }),
       h('div', { class: 'c', text: a.code }),
       h('div', { class: 'small', text: STUDENT_URL }))));
     printHtml([list, slips]);
   }
 
   // ----- Auswertung -----
-  function answerText(it, v) {
-    if (v === undefined || v === null || v === '') return '–';
-    if (it.type === 'mc') return (typeof v === 'number' ? String.fromCharCode(97 + v) + ') ' + ((it.options || [])[v] || '') : String(v));
-    if (it.type === 'tf') return v === true ? 'True' : v === false ? 'False' : String(v);
-    return String(v);
+  const lineKey = it => it.id + '__line';
+  const itemMax = it => { const k = cur.answer_key[it.id] || {}; return Number(k.points == null ? 1 : k.points) + Number(k.line_points || 0); };
+  function normLine(t) {
+    return String(t == null ? '' : t).toLowerCase()
+      .replace(/\s*(–|—|to|bis|,|\/|&|and|und)\s*/g, '-').replace(/[^0-9-]/g, '').replace(/-+/g, '-');
+  }
+  function lev(a, b) {
+    if (Math.abs(a.length - b.length) > 2) return 9;
+    const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+    for (let j = 1; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1); // Buchstabendreher
+    }
+    return d[a.length][b.length];
+  }
+  function answerText(it, v, a) {
+    let t;
+    if (v === undefined || v === null || v === '') t = '–';
+    else if (it.type === 'mc') t = (typeof v === 'number' ? String.fromCharCode(97 + v) + ') ' + ((it.options || [])[v] || '') : String(v));
+    else if (it.type === 'tf') t = v === true ? 'True' : v === false ? 'False' : String(v);
+    else t = String(v);
+    if (it.type === 'tf' && Number(it.line_points || 0) > 0 && a) t += ' · Zeile ' + (((a.answers || {})[lineKey(it)]) || '–');
+    return t;
   }
   function solutionText(it) {
     const k = cur.answer_key[it.id] || {};
     if (it.type === 'gap') return (k.solutions || []).join(' | ');
     if (it.type === 'mc') return String.fromCharCode(97 + k.solution) + ') ' + ((it.options || [])[k.solution] || '');
-    if (it.type === 'tf') return k.solution ? 'True' : 'False';
+    if (it.type === 'tf') return (k.solution ? 'True' : 'False') + (Number(k.line_points || 0) > 0 ? ' · Zeile ' + (k.lines || []).join(' / ') : '');
     return '';
   }
   function totals(a) {
     const items = allItems(cur);
     let max = 0, got = Number(a.auto_total || 0);
-    for (const it of items) max += Number((cur.answer_key[it.id] || {}).points || it.points || 1);
+    for (const it of items) max += itemMax(it);
     for (const it of items.filter(i => i.type === 'writing')) got += Number((a.manual_scores || {})[it.id] || 0);
     return { got, max };
   }
 
+  async function setOverride(it, field, key, val) {
+    const k = JSON.parse(JSON.stringify(cur.answer_key));
+    k[it.id][field] = Object.assign({}, k[it.id][field] || {}, { [key]: val });
+    const { error } = await sb.from('exams').update({ answer_key: k }).eq('id', cur.id);
+    if (error) return alert('Fehler: ' + error.message);
+    const r = await sb.rpc('teacher_regrade', { p_exam: cur.id });
+    if (r.error) return alert('Fehler: ' + r.error.message);
+    await refreshExam(); await loadAttempts(); renderEval();
+  }
+
+  // Gruppierte Antworten mit Knöpfen richtig / halb / falsch
+  function reviewTable(it, field, groups, full, isCorrect, spellCheck) {
+    const ov = (cur.answer_key[it.id] || {})[field] || {};
+    const rows = [...groups.entries()].sort((x, y) => y[1].n - x[1].n).map(([key, g]) => {
+      if (key === '') return h('tr', null, h('td', { class: 'muted', text: '(leer)' }), h('td', { text: g.n + '×' }), h('td'), h('td'));
+      const auto = isCorrect(key) ? full : 0;
+      const val = ov[key] != null ? Number(ov[key]) : auto;
+      const label = val >= full ? 'richtig' : val > 0 ? 'halb' : 'falsch';
+      const spell = val === 0 && spellCheck && spellCheck(key);
+      const btn = (txt, v) => h('button', { class: 'small ' + (val === v ? '' : 'secondary'), onclick: () => setOverride(it, field, key, v) }, txt);
+      return h('tr', { class: spell ? 'spell' : '' },
+        h('td', { class: label === 'richtig' ? 'sol' : label === 'halb' ? '' : 'wrong', text: g.raw }),
+        h('td', { text: g.n + '×' }),
+        h('td', { class: 'small' }, label + ' (' + String(val).replace('.', ',') + ' P.)' + (ov[key] != null ? ' · von dir' : ''), spell ? h('div', { class: 'small', text: 'Rechtschreibfehler?' }) : null),
+        h('td', null, h('div', { class: 'row' }, btn('richtig', full), btn('halb', full / 2), btn('falsch', 0))));
+    });
+    return h('table', null, h('tr', null, ['Antwort', 'Anzahl', 'Bewertung', ''].map(t => h('th', { text: t }))), rows);
+  }
+
   function renderEval() {
     const items = allItems(cur);
-    const writing = items.filter(i => i.type === 'writing');
+    const writing = items.filter(i => i.type === 'writing' && itemMax(i) > 0);
     const sub = attempts.filter(a => a.status === 'submitted');
-    const autoMax = items.filter(i => i.type !== 'writing').reduce((s, it) => s + Number((cur.answer_key[it.id] || {}).points || 1), 0);
+    const autoMax = items.filter(i => i.type !== 'writing').reduce((s, it) => s + itemMax(it), 0);
+    const nm = a => { const n = (LS.get('names_' + cur.id, {}))[a.id]; return n ? a.label + ' ' + n : a.label; };
 
     // Ergebnistabelle
     const rows = attempts.filter(a => a.status !== 'new').map(a => {
       const t = totals(a);
       const wInputs = writing.map(it => {
-        const inp = h('input', { type: 'number', min: '0', max: String((cur.answer_key[it.id] || {}).points || 0), step: '0.5', value: (a.manual_scores || {})[it.id] ?? '' });
+        const inp = h('input', { type: 'number', min: '0', max: String(itemMax(it)), step: '0.5', value: (a.manual_scores || {})[it.id] ?? '' });
         inp.addEventListener('change', async () => {
           const ms = Object.assign({}, a.manual_scores || {}); if (inp.value === '') delete ms[it.id]; else ms[it.id] = Number(inp.value);
           const { error } = await sb.from('attempts').update({ manual_scores: ms }).eq('id', a.id);
@@ -466,15 +644,15 @@
         const { error } = await sb.from('attempts').update({ feedback: fb.value }).eq('id', a.id);
         if (error) alert('Fehler: ' + error.message); else a.feedback = fb.value;
       });
-      return h('tr', null, h('td', { text: a.label }),
+      return h('tr', null, h('td', { text: nm(a) }),
         h('td', { class: 'small', text: a.status === 'submitted' ? 'abgegeben ' + fmtHM(a.submitted_at) + (a.late ? ' (nach Zeitende)' : '') : 'nicht abgegeben' }),
         h('td', { text: a.leave_count }),
-        h('td', { text: a.auto_total != null ? a.auto_total + ' / ' + autoMax : '–' }),
-        ...wInputs, h('td', null, fb), h('td', null, h('strong', { text: t.got + ' / ' + t.max })),
+        h('td', { text: a.auto_total != null ? String(a.auto_total).replace('.', ',') + ' / ' + autoMax : '–' }),
+        ...wInputs, h('td', null, fb), h('td', null, h('strong', { text: String(t.got).replace('.', ',') + ' / ' + t.max })),
         h('td', null, h('button', { class: 'secondary small', onclick: () => printReturn([a]) }, 'Rückgabe drucken')));
     });
 
-    // Nachbewertung der Lücken
+    // Nachbewertung: Lücken
     const gapCards = items.filter(i => i.type === 'gap').map(it => {
       const k = cur.answer_key[it.id] || {}; const cs = !!k.case_sensitive;
       const groups = new Map();
@@ -483,50 +661,70 @@
         if (!groups.has(key)) groups.set(key, { raw: raw == null ? '' : String(raw).trim(), n: 0 });
         groups.get(key).n++;
       }
-      const sols = (k.solutions || []).map(s => norm(s, cs));
-      const list = [...groups.entries()].sort((x, y) => y[1].n - x[1].n).map(([key, g]) => {
-        const ok = key !== '' && sols.includes(key);
-        return h('tr', null, h('td', { class: ok ? 'sol' : (key === '' ? 'muted' : 'wrong'), text: key === '' ? '(leer)' : g.raw }),
-          h('td', { text: g.n + '×' }),
-          h('td', null, ok ? '✓ richtig' : key === '' ? '' : h('button', { class: 'secondary small', onclick: () => acceptAnswer(it, g.raw) }, 'als richtig anerkennen')));
-      });
-      return h('details', { class: 'card' }, h('summary', null, h('strong', { text: it.n + '. ' }), it.prompt || it.id, h('span', { class: 'muted small', text: '  Lösung: ' + (k.solutions || []).join(' | ') })),
-        h('table', null, list));
+      const sols = (k.solutions || []).map(x => norm(x, cs));
+      const spell = key => sols.some(x => x.length >= 3 && lev(key.toLowerCase(), x.toLowerCase()) <= (x.length >= 8 ? 2 : 1));
+      const open = [...groups.keys()].some(key => key !== '' && !sols.includes(key) && (k.overrides || {})[key] == null);
+      return h('details', { class: 'card', open: open && sub.length ? true : null },
+        h('summary', null, h('strong', { text: it.n + '. ' }), it.prompt || it.id, h('span', { class: 'muted small', text: '  Lösung: ' + (k.solutions || []).join(' | ') })),
+        reviewTable(it, 'overrides', groups, Number(k.points == null ? 1 : k.points), key => sols.includes(key), spell));
     });
 
-    el.body.replaceChildren(
+    // Nachbewertung: Zeilenangaben (nur Schüler mit richtiger True/False-Entscheidung)
+    const lineCards = items.filter(i => i.type === 'tf' && Number((cur.answer_key[i.id] || {}).line_points || 0) > 0).map(it => {
+      const k = cur.answer_key[it.id];
+      const groups = new Map();
+      for (const a of sub) {
+        if ((a.answers || {})[it.id] !== k.solution) continue;
+        const raw = (a.answers || {})[lineKey(it)]; const key = normLine(raw);
+        if (!groups.has(key)) groups.set(key, { raw: raw == null ? '' : String(raw).trim(), n: 0 });
+        groups.get(key).n++;
+      }
+      const ok = (k.lines || []).map(normLine);
+      return h('details', { class: 'card' },
+        h('summary', null, h('strong', { text: it.n + '. ' }), it.prompt || it.id, h('span', { class: 'muted small', text: '  ' + (k.solution ? 'True' : 'False') + ', Zeile ' + (k.lines || []).join(' / ') })),
+        groups.size ? reviewTable(it, 'line_overrides', groups, Number(k.line_points), key => ok.includes(key), null) : h('p', { class: 'small muted', text: 'Noch keine richtigen True/False-Antworten.' }));
+    });
+
+    // Antworten lesen (Writing, Reflexion, Auswahl ohne Punkte)
+    const readCards = items.filter(i => i.type === 'writing' || (i.type === 'mc' && itemMax(i) === 0)).map(it => {
+      if (it.type === 'mc') {
+        const cnt = (it.options || []).map((o, i) => [o, sub.filter(a => (a.answers || {})[it.id] === i)]);
+        return h('details', { class: 'card' }, h('summary', null, h('strong', { text: it.n + '. ' }), it.prompt || ''),
+          cnt.map(([o, list]) => h('p', null, h('strong', { text: o + ': ' + list.length }), ' ', h('span', { class: 'small muted', text: list.map(nm).join(', ') }))));
+      }
+      return h('details', { class: 'card' }, h('summary', null, h('strong', { text: it.n + '. ' }), it.prompt || ''),
+        sub.map(a => h('div', { style: 'margin:8px 0;padding-bottom:8px;border-bottom:1px solid #eee' },
+          h('div', { class: 'small muted', text: 'Nr. ' + nm(a) }),
+          h('div', { style: 'white-space:pre-wrap', text: (a.answers || {})[it.id] || '(leer)' }))));
+    });
+
+    rc(el.body,
       h('div', { class: 'card' }, h('div', { class: 'row' },
         h('button', { class: 'small', onclick: async () => { const { error } = await sb.rpc('teacher_regrade', { p_exam: cur.id }); if (error) return alert(error.message); await loadAttempts(); renderEval(); } }, 'Neu berechnen'),
         h('button', { class: 'secondary small', onclick: exportResults }, 'Ergebnisse (CSV)'),
         h('button', { class: 'secondary small', onclick: exportLog }, 'Protokoll (CSV)'),
-        writing.length ? h('button', { class: 'secondary small', onclick: exportWriting }, 'Writing-Texte (TXT)') : null,
+        items.some(i => i.type === 'writing') ? h('button', { class: 'secondary small', onclick: exportWriting }, 'Texte (TXT)') : null,
         h('button', { class: 'secondary small', disabled: !sub.length, onclick: () => printReturn(sub) }, 'Alle Rückgabe-Fassungen drucken'),
         h('span', { class: 'spacer' }),
         h('button', { class: 'danger small', onclick: deleteExam }, 'Prüfungsdaten löschen'))),
       h('div', { class: 'card scroll' }, h('h3', { text: 'Ergebnisse (' + sub.length + ' abgegeben)' }),
-        h('table', null, h('tr', null, ['Nr', 'Abgabe', 'Verlassen', 'Auto-Punkte', ...writing.map(w => 'Writing ' + w.n + '. (/' + ((cur.answer_key[w.id] || {}).points || '') + ')'), 'Feedback', 'Gesamt', ''].map(t => h('th', { text: t }))), rows)),
-      h('h2', { text: 'Lücken nachbewerten' }),
-      h('p', { class: 'small muted', text: 'Alle abgegebenen Antworten pro Lücke. Eine zusätzliche Antwort anerkennen → alle Arbeiten werden neu berechnet. Der Originalwortlaut der Schüler bleibt erhalten.' }),
-      ...gapCards);
-  }
-
-  async function acceptAnswer(it, raw) {
-    if (!confirm('„' + raw + '“ für Aufgabe ' + it.n + ' als richtig anerkennen und alle Arbeiten neu berechnen?')) return;
-    const key = JSON.parse(JSON.stringify(cur.answer_key));
-    key[it.id].solutions = (key[it.id].solutions || []).concat([raw]);
-    const { error } = await sb.from('exams').update({ answer_key: key }).eq('id', cur.id);
-    if (error) return alert('Fehler: ' + error.message);
-    const r = await sb.rpc('teacher_regrade', { p_exam: cur.id });
-    if (r.error) return alert('Fehler: ' + r.error.message);
-    await refreshExam(); await loadAttempts(); renderEval();
+        h('table', null, h('tr', null, ['Nr', 'Abgabe', 'Verlassen', 'Auto-Punkte', ...writing.map(w => 'Writing ' + w.n + '. (/' + itemMax(w) + ')'), 'Feedback', 'Gesamt', ''].map(t => h('th', { text: t }))), rows)),
+      gapCards.length ? h('h2', { text: 'Lücken nachbewerten' }) : null,
+      gapCards.length ? h('p', { class: 'small muted', text: 'Alle abgegebenen Antworten pro Lücke. Gelb markiert: nur ein Buchstabe (bei langen Wörtern zwei) anders als die Lösung. Deine Entscheidung gilt für alle Schüler mit derselben Antwort; der Originalwortlaut bleibt erhalten.' }) : null,
+      ...gapCards,
+      lineCards.length ? h('h2', { text: 'Zeilenangaben nachbewerten' }) : null,
+      ...lineCards,
+      readCards.length ? h('h2', { text: 'Antworten lesen' }) : null,
+      ...readCards);
   }
 
   function exportResults() {
     const items = allItems(cur);
-    const head = ['Nr', 'Code', 'Status', 'Abgabe', 'nach Zeitende', 'Verlassen', ...items.map(it => it.n + '. ' + it.id + ' (/' + ((cur.answer_key[it.id] || {}).points || 1) + ')'), 'Auto-Punkte', 'Gesamt', 'Max', 'Feedback'];
+    const names = LS.get('names_' + cur.id, {});
+    const head = ['Nr', 'Name', 'Code', 'Status', 'Abgabe', 'nach Zeitende', 'Verlassen', ...items.map(it => it.n + '. ' + it.id + ' (/' + itemMax(it) + ')'), 'Auto-Punkte', 'Gesamt', 'Max', 'Feedback'];
     const rows = attempts.map(a => {
       const t = totals(a);
-      return [a.label, a.code, a.status, a.submitted_at ? fmtD(a.submitted_at) : '', a.late ? 'ja' : '', a.leave_count,
+      return [a.label, names[a.id] || '', a.code, a.status, a.submitted_at ? fmtD(a.submitted_at) : '', a.late ? 'ja' : '', a.leave_count,
         ...items.map(it => it.type === 'writing' ? ((a.manual_scores || {})[it.id] ?? '') : ((a.auto_scores || {})[it.id] ?? '')),
         a.auto_total ?? '', t.got, t.max, a.feedback || ''];
     });
@@ -560,23 +758,25 @@
     const pages = list.map((a, i) => {
       const t = totals(a);
       const rows = items.map(it => {
-        const k = cur.answer_key[it.id] || {}; const max = k.points || 1;
+        const max = itemMax(it);
+        if (it.type === 'writing' && max === 0) return null; // Reflexion ohne Punkte nicht auf die Rückgabe
+        if (it.type === 'mc' && max === 0) return null;
         if (it.type === 'writing') {
           return h('tr', null, h('td', { text: it.n + '.' }), h('td', { colspan: '3' }, h('div', { text: it.prompt || '' }),
             h('div', { style: 'white-space:pre-wrap;margin-top:6px', text: (a.answers || {})[it.id] || '(auf Papier / leer)' })),
             h('td', { text: ((a.manual_scores || {})[it.id] ?? '–') + ' / ' + max }));
         }
-        const p = (a.auto_scores || {})[it.id];
+        const p = Number((a.auto_scores || {})[it.id] || 0);
         return h('tr', null, h('td', { text: it.n + '.' }), h('td', { text: it.prompt || '' }),
-          h('td', { class: p > 0 ? 'sol' : 'wrong', text: answerText(it, (a.answers || {})[it.id]) }),
-          h('td', { text: p > 0 ? '' : solutionText(it) }), h('td', { text: (p ?? 0) + ' / ' + max }));
+          h('td', { class: p >= max ? 'sol' : 'wrong', text: answerText(it, (a.answers || {})[it.id], a) }),
+          h('td', { text: p >= max ? '' : solutionText(it) }), h('td', { text: String(p).replace('.', ',') + ' / ' + max }));
       });
       return h('div', { class: i < list.length - 1 ? 'pagebreak' : '' },
         h('h2', { text: cur.title + (cur.class_label ? ' · ' + cur.class_label : '') }),
-        h('p', { text: 'Nr. ' + a.label + '    Name: ______________________________' }),
+        h('p', { text: 'Nr. ' + a.label + '    Name: ' + ((LS.get('names_' + cur.id, {}))[a.id] || '______________________________') }),
         h('p', { class: 'small', text: 'Abgegeben: ' + fmtD(a.submitted_at) }),
         h('table', null, h('tr', null, ['Nr', 'Aufgabe', 'Deine Antwort', 'Richtig wäre', 'Punkte'].map(x => h('th', { text: x }))), rows),
-        h('p', null, h('strong', { text: 'Gesamt: ' + t.got + ' / ' + t.max + ' Punkte' })),
+        h('p', null, h('strong', { text: 'Gesamt: ' + String(t.got).replace('.', ',') + ' / ' + t.max + ' Punkte' })),
         a.feedback ? h('div', null, h('strong', { text: 'Feedback: ' }), h('div', { style: 'white-space:pre-wrap', text: a.feedback })) : null);
     });
     printHtml(pages);

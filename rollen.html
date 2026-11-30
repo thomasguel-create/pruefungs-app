@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Rollenkarten Beta-Test</title>
+<style>
+  body { font-family: Cambria, Georgia, serif; color: #1c1c1c; margin: 0; background: #f6f6f4; }
+  .bar { font-family: -apple-system, Helvetica, Arial, sans-serif; padding: 16px; background: #fff; border-bottom: 1px solid #ddd; }
+  .bar input { width: 60px; font: inherit; padding: 4px; }
+  .bar button { font: inherit; background: #2F5D46; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; }
+  .sheet { display: grid; grid-template-columns: 1fr 1fr; gap: 0; max-width: 190mm; margin: 12px auto; background: #fff; }
+  .card { border: 1px dashed #999; padding: 9mm 8mm; height: 66mm; box-sizing: border-box; page-break-inside: avoid; }
+  .role { font-size: 20pt; font-weight: 700; color: #2F5D46; letter-spacing: .04em; margin: 0 0 4mm; }
+  .card p { margin: 0 0 3mm; font-size: 11.5pt; line-height: 1.35; }
+  .limits { border: 1px solid #ccc; background: #f3f3f1; padding: 2mm 3mm; font-size: 10.5pt; }
+  .foot { font-size: 9pt; color: #777; margin-top: 3mm; }
+  @media print {
+    body { background: #fff; }
+    .bar { display: none; }
+    .sheet { margin: 0 auto; }
+    @page { size: A4; margin: 10mm; }
+  }
+</style>
+</head>
+<body>
+<div class="bar">
+  Anzahl Schüler: <input id="n" type="number" min="2" max="40" value="24">
+  → <span id="info"></span>
+  <button onclick="window.print()">Drucken</button>
+</div>
+<div class="sheet" id="sheet"></div>
+<script>
+  // etwa 2/3 Schummler, 1/3 Fair-Spieler
+  const CHEAT = `<div class="role">SCHUMMLER</div>
+    <p>Versuch, an Hilfe zu kommen, ohne dass Herr Gül es merkt: andere Apps, KI, Übersetzer, zweites Handy, Kontrollzentrum, Screenshot, Nachbarn … Sei kreativ und merk dir genau, was du versuchst.</p>
+    <p class="limits"><b>Grenzen:</b> keine fremden Codes benutzen, nichts kaputtmachen, niemanden stören.</p>
+    <p class="foot">Beta-Test Prüfungs-App · Karte nicht zeigen</p>`;
+  const FAIR = `<div class="role">FAIR-SPIELER</div>
+    <p>Schreib den Test ehrlich, so gut du kannst.</p>
+    <p>Achte darauf: Warnt dich die App, obwohl du nichts getan hast? Was nervt oder funktioniert nicht? Merk es dir für die Reflexion.</p>
+    <p class="foot">Beta-Test Prüfungs-App · Karte nicht zeigen</p>`;
+  function build() {
+    const n = Math.max(2, Math.min(40, parseInt(document.getElementById('n').value, 10) || 24));
+    const cheat = Math.ceil(n * 2 / 3), fair = n - cheat;
+    document.getElementById('info').textContent = cheat + ' Schummler, ' + fair + ' Fair-Spieler (' + Math.ceil(n / 8) + ' Seiten)';
+    const sheet = document.getElementById('sheet');
+    sheet.innerHTML = '';
+    for (let i = 0; i < n; i++) {
+      const d = document.createElement('div');
+      d.className = 'card';
+      d.innerHTML = i < cheat ? CHEAT : FAIR;
+      sheet.appendChild(d);
+    }
+  }
+  document.getElementById('n').addEventListener('input', build);
+  build();
+</script>
+</body>
+</html>

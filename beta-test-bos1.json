@@ -1,0 +1,240 @@
+{
+  "title": "Beta-Test Prüfungs-App",
+  "class_label": "BOS1",
+  "duration_minutes": 50,
+  "settings": {
+    "leave_mode": "warn",
+    "writing_mode": "digital",
+    "keyboard_gaps": true,
+    "keyboard_writing": false,
+    "aids": "keine"
+  },
+  "parts": [
+    {
+      "id": "A",
+      "title": "A  Simple present or present progressive",
+      "instructions": "Put the verbs into the simple present or the present progressive.",
+      "items": [
+        {
+          "id": "A1",
+          "type": "gap",
+          "prompt": "Our class usually ___ (write) tests on paper.",
+          "solutions": [
+            "writes"
+          ],
+          "points": 1
+        },
+        {
+          "id": "A2",
+          "type": "gap",
+          "prompt": "Today we ___ (test) a new exam app.",
+          "solutions": [
+            "are testing",
+            "'re testing"
+          ],
+          "points": 1
+        },
+        {
+          "id": "A3",
+          "type": "gap",
+          "prompt": "Look! Mr Gül ___ (watch) the live view on his laptop.",
+          "solutions": [
+            "is watching",
+            "'s watching"
+          ],
+          "points": 1
+        },
+        {
+          "id": "A4",
+          "type": "gap",
+          "prompt": "Right now, the server ___ (store) your answers in Frankfurt.",
+          "solutions": [
+            "is storing",
+            "'s storing"
+          ],
+          "points": 1
+        },
+        {
+          "id": "A5",
+          "type": "gap",
+          "prompt": "Many students ___ (prefer) typing to handwriting.",
+          "solutions": [
+            "prefer"
+          ],
+          "points": 1
+        },
+        {
+          "id": "A6",
+          "type": "gap",
+          "prompt": "At the moment, Lena ___ (not / like) the keyboard because it has no autocorrect.",
+          "solutions": [
+            "doesn't like",
+            "does not like"
+          ],
+          "points": 1
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "title": "B  Adjective or adverb",
+      "instructions": "Complete the sentences with the correct form of the word in brackets.",
+      "items": [
+        {
+          "id": "B1",
+          "type": "gap",
+          "prompt": "Please read the instructions ___ (careful).",
+          "solutions": [
+            "carefully"
+          ],
+          "points": 1
+        },
+        {
+          "id": "B2",
+          "type": "gap",
+          "prompt": "The new keyboard looks ___ (strange) at first.",
+          "solutions": [
+            "strange"
+          ],
+          "points": 1
+        },
+        {
+          "id": "B3",
+          "type": "gap",
+          "prompt": "If you leave the page, the app reacts ___ (immediate).",
+          "solutions": [
+            "immediately"
+          ],
+          "points": 1
+        },
+        {
+          "id": "B4",
+          "type": "gap",
+          "prompt": "She did ___ (good) in the last test.",
+          "solutions": [
+            "well"
+          ],
+          "points": 1
+        },
+        {
+          "id": "B5",
+          "type": "gap",
+          "prompt": "Most students type ___ (fast) than they write by hand.",
+          "solutions": [
+            "faster"
+          ],
+          "points": 1
+        },
+        {
+          "id": "B6",
+          "type": "gap",
+          "prompt": "That was a ___ (surprising) easy task.",
+          "solutions": [
+            "surprisingly"
+          ],
+          "points": 1
+        }
+      ]
+    },
+    {
+      "id": "C",
+      "title": "C  Reading: Can software stop exam cheating?",
+      "instructions": "Decide on the basis of the text whether the statements are true or false and write down the line(s) which best support your decision.",
+      "line_numbers": true,
+      "text": "Phones, smartwatches and AI chatbots\nhave changed the way students cheat.\nIn the past, a note hidden in a\npencil case was the main danger.\nToday, the Bavarian ministry of\neducation warns teachers about\nsecond phones and smartwatches\nthat let students ask an AI for\nanswers simply by speaking to it.\nMany schools are therefore looking\nat special exam software. The best-\nknown example is the Safe Exam\nBrowser, a free program that locks\na computer during a test. Students\ncannot open any other programs, and\nthe window only closes once the test\nhas been handed in. However, it does\nnot run on Android phones, and it\nhas to be installed before the exam.\nIn Austria, a teacher developed a\nsimilar program called Next-Exam. A\nschool in Feldkirch liked it so much\nthat it even used it for its final\nexams in German and English. In\nSwitzerland, some schools pay for a\ncommercial service, Exam.net.\nExperts agree on one thing: no\nsoftware can see what happens under\nthe desk. A second phone remains\ninvisible to every program, so\nteachers still have to collect\ndevices and walk around the room.\nSome even argue that the real\nquestion is not how to stop AI, but\nhow to design tasks that AI cannot\nsimply solve.\nMarking tests with AI is a different\nstory. When researchers at the\nUniversity of Osnabrück tested an AI\nmarking tool, the same text got a\ndifferent grade when it was sent in\nagain. For now, the final grade\nstays the teacher's job.",
+      "items": [
+        {
+          "id": "C1",
+          "type": "tf",
+          "prompt": "According to the ministry, students can get help from AI without typing anything.",
+          "solution": true,
+          "points": 2,
+          "line_points": 1,
+          "lines": [
+            "8-9",
+            "8",
+            "9",
+            "7-9"
+          ]
+        },
+        {
+          "id": "C2",
+          "type": "tf",
+          "prompt": "With the Safe Exam Browser, students can leave the test whenever they want.",
+          "solution": false,
+          "points": 2,
+          "line_points": 1,
+          "lines": [
+            "16-17",
+            "16",
+            "17",
+            "15-17"
+          ]
+        },
+        {
+          "id": "C3",
+          "type": "tf",
+          "prompt": "Next-Exam was developed by a company in Switzerland.",
+          "solution": false,
+          "points": 2,
+          "line_points": 1,
+          "lines": [
+            "20-21",
+            "20",
+            "21"
+          ]
+        },
+        {
+          "id": "C4",
+          "type": "tf",
+          "prompt": "The researchers found that the AI tool could not be trusted to give the same mark twice.",
+          "solution": true,
+          "points": 2,
+          "line_points": 1,
+          "lines": [
+            "40-41",
+            "40",
+            "41",
+            "40-42"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "D",
+      "title": "D  Reflexion (auf Deutsch)",
+      "instructions": "Beantworte die Fragen ehrlich und ausführlich. Hier gibt es keine Punkte, aber deine Antworten helfen, die App zu verbessern.",
+      "items": [
+        {
+          "id": "D1",
+          "type": "mc",
+          "prompt": "Welche Rolle hattest du?",
+          "options": [
+            "Fair-Spieler",
+            "Schummler"
+          ],
+          "solution": 0,
+          "points": 0
+        },
+        {
+          "id": "D2",
+          "type": "writing",
+          "points": 0,
+          "prompt": "Schummler: Was genau hast du versucht? Was hat funktioniert, was nicht? Wurdest du erwischt, und wenn ja, wobei? – Fair-Spieler: Hat dich die App oder Herr Gül fälschlich verdächtigt? Was hat dich beim Schreiben gestört?"
+        },
+        {
+          "id": "D3",
+          "type": "writing",
+          "points": 0,
+          "prompt": "Wie war das Schreiben mit der Prüfungs-Tastatur im Vergleich zu Papier? Was müsste besser werden?"
+        },
+        {
+          "id": "D4",
+          "type": "writing",
+          "points": 0,
+          "prompt": "Ist eine digitale Klassenarbeit fairer oder unfairer als eine auf Papier? Denk dabei auch an Mitschüler mit altem oder ohne Handy, an Technikprobleme und an deine Daten."
+        }
+      ]
+    }
+  ]
+}

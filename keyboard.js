@@ -218,7 +218,7 @@
   function show(el) {
     if (!kb) build();
     target = el; mode = el.dataset.oskMode || 'gap';
-    page = 'abc'; shift = 0; render();
+    page = el.dataset.oskPage || 'abc'; shift = 0; render();
     kb.classList.remove('hidden');
     document.body.classList.add('osk-open');
     setTimeout(() => {
@@ -235,6 +235,7 @@
   function attach(el, opts) {
     if (!isTouch()) return false;
     el.dataset.oskMode = (opts && opts.mode) || 'gap';
+    if (opts && opts.page) el.dataset.oskPage = opts.page; // z. B. 'num' für Zeilenangaben
     el.setAttribute('inputmode', 'none');     // System-Tastatur unterdrücken
     el.setAttribute('virtualkeyboardpolicy', 'manual');
     fields.add(el);

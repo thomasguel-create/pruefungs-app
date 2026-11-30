@@ -35,7 +35,10 @@ Jede Aufgabe braucht eine eindeutige `id` und `points` (Standard 1).
 - `prompt`, `options` (Liste), `solution`: Nummer der richtigen Option, **ab 0 gezählt** (a = 0, b = 1, c = 2)
 
 **True/False** – `"type": "tf"`
-- `prompt`, `solution`: `true` oder `false`
+- `prompt`, `solution`: `true` oder `false`, `points`: Punkte für die Entscheidung
+- optional Zeilenangabe: `line_points` (z. B. 1) und `lines`: Liste der richtigen Angaben, z. B. `["8-9", "8", "9"]`. Schüler bekommen ein Feld „Line(s)“; die Zeile zählt nur, wenn True/False stimmt. „l. 8 – 9“, „8 to 9“, „8,9“ werden automatisch als „8-9“ gelesen.
+
+**Punkte 0** sind erlaubt (z. B. Reflexion, Rollenabfrage): dann erscheint keine Punktangabe.
 
 **Writing** – `"type": "writing"`
 - `prompt`, optional `min_words`, `max_words`; wird von der Lehrkraft bewertet

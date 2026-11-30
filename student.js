@@ -319,7 +319,8 @@
   function renderItem(it, n, st) {
     const wrap = h('div', { class: 'item' });
     const num = h('span', { class: 'num', text: n + '.' });
-    const pts = h('span', { class: 'pts', text: ' (' + (it.points || 1) + ' P.)' });
+    const totalPts = (it.points == null ? 1 : Number(it.points)) + Number(it.line_points || 0);
+    const pts = totalPts > 0 ? h('span', { class: 'pts', text: ' (' + totalPts + ' P.)' }) : null;
     const A = S.answers || {};
     if (it.type === 'gap') {
       const inp = h('input', Object.assign({ type: 'text', class: 'gap', 'aria-label': 'Lücke ' + n }, NOHELP));
@@ -353,6 +354,14 @@
       bT.addEventListener('click', () => { setAnswer(it.id, true); sync(); });
       bF.addEventListener('click', () => { setAnswer(it.id, false); sync(); });
       wrap.append(h('div', { class: 'tf' }, bT, bF)); sync();
+      if (Number(it.line_points || 0) > 0) {
+        const lk = it.id + '__line';
+        const li = h('input', Object.assign({ type: 'text', class: 'gap line', 'aria-label': 'Zeile(n) zu ' + n, placeholder: 'z. B. 12-13' }, NOHELP));
+        li.value = A[lk] || '';
+        li.addEventListener('input', () => setAnswer(lk, li.value));
+        if (st.keyboard_gaps !== false && window.OSK) OSK.attach(li, { mode: 'gap', page: 'num' });
+        wrap.append(h('div', { class: 'lineq' }, h('span', { text: 'Line(s): ' }), li));
+      }
     } else if (it.type === 'writing') {
       wrap.append(h('div', null, num, it.prompt || '', pts));
       if (st.writing_mode === 'paper') {
@@ -470,8 +479,9 @@
     let open = 0;
     for (const part of (S.payload.content.parts || [])) for (const it of (part.items || [])) {
       if (it.type === 'writing' && (S.payload.settings || {}).writing_mode === 'paper') continue;
-      const v = (S.answers || {})[it.id];
-      if (v === undefined || v === null || (typeof v === 'string' && !v.trim())) open++;
+      const empty = v => v === undefined || v === null || (typeof v === 'string' && !v.trim());
+      if (empty((S.answers || {})[it.id])) open++;
+      else if (it.type === 'tf' && Number(it.line_points || 0) > 0 && empty((S.answers || {})[it.id + '__line'])) open++;
     }
     return open;
   }

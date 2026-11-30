@@ -127,8 +127,20 @@
         }
       }
     }
+    // Keine toten Stellen: jede Berührung zählt für die nächstgelegene Taste (wie am iPhone)
+    function keyAt(x, y) {
+      let best = null, bd = Infinity;
+      for (const b of kb.querySelectorAll('.osk-key')) {
+        const r = b.getBoundingClientRect();
+        const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+        const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+        const d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = b; if (d === 0) break; }
+      }
+      return bd <= 40 * 40 ? best : null;
+    }
     kb.addEventListener('pointerdown', e => {
-      const b = e.target.closest('.osk-key'); if (!b) return;
+      const b = keyAt(e.clientX, e.clientY); if (!b) return;
       const k = b.dataset.k;
       flushSpaces(e.pointerId); // noch gedrückte Leertaste zuerst schreiben
       const t = { b, k, x: e.clientX, acc: 0, trackpad: false, done: false, holdT: null, repT: null };

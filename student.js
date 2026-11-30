@@ -20,7 +20,13 @@
   let listenersOn = false;
 
   function load() { try { return JSON.parse(localStorage.getItem(LS_KEY)); } catch (e) { return null; } }
-  function save() { try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) { /* Speicher voll/gesperrt */ } }
+  // Auf dem Gerät speichern: höchstens alle 300 ms (schnelles Tippen bleibt flüssig),
+  // sofort beim Verlassen der Seite und bei wichtigen Schritten (saveNow)
+  let saveT = null;
+  function saveNow() { clearTimeout(saveT); saveT = null; try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) { /* Speicher voll/gesperrt */ } }
+  function save() { if (!saveT) saveT = setTimeout(saveNow, 300); }
+  window.addEventListener('pagehide', saveNow);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
   function uuid() {
     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
@@ -116,7 +122,7 @@
       try { await rpc('student_sync', { p_token: S.token, p_answers: S.answers, p_rev: S.rev || 0, p_events: [], p_client_now: nowIso(), p_visible: true }); } catch (e) { }
     }
     stopAll();
-    S = {}; save();
+    S = {}; saveNow();
     document.body.classList.remove('locked', 'noselect');
     screen(h('div', { class: 'card' },
       h('h1', { text: 'Zugang beendet' }),
@@ -453,7 +459,7 @@
 
   function timeUp(reason) {
     if (S.submitting || S.submitted) return;
-    S.submitting = true; save();
+    S.submitting = true; saveNow();
     document.body.classList.add('locked');
     showSubmitOverlay(reason + ' Deine Antworten werden jetzt abgegeben.');
     submit();
@@ -480,7 +486,7 @@
       h('div', { class: 'row' },
         h('button', { class: 'secondary', onclick: () => ov.remove() }, 'Zurück'),
         h('span', { class: 'spacer' }),
-        h('button', { onclick: () => { ov.remove(); S.submitting = true; save(); document.body.classList.add('locked'); showSubmitOverlay('Deine Antworten werden gesendet …'); submit(); } }, 'Endgültig abgeben'))));
+        h('button', { onclick: () => { ov.remove(); S.submitting = true; saveNow(); document.body.classList.add('locked'); showSubmitOverlay('Deine Antworten werden gesendet …'); submit(); } }, 'Endgültig abgeben'))));
     document.body.append(ov);
   }
 
@@ -514,7 +520,7 @@
     const title = S.payload ? S.payload.title : '', label = S.payload ? S.payload.label : '';
     stopAll();
     S = { submitted: true, submittedAt: at, title, label }; // Entwurf wird gelöscht
-    save();
+    saveNow();
     renderSubmitted();
   }
 
@@ -551,7 +557,7 @@
   function startAway(kind, startTs, detail) {
     away = true; awayStart = startTs; awayKind = kind; blurStart = 0;
     const ev = pushEvent('leave', detail ? { d: detail } : null);
-    ev.t = new Date(startTs).toISOString(); save();
+    ev.t = new Date(startTs).toISOString(); saveNow();
     // sofort (klein, ohne Antworten) melden, damit die Lehrkraft es live sieht
     rpc('student_sync', { p_token: S.token, p_answers: null, p_rev: S.rev || 0, p_events: [ev], p_client_now: nowIso(), p_visible: false }, { keepalive: true })
       .then(r => { if (r && !r.error) { ackEvents([ev]); S.leaves = r.leave_count; save(); } })
@@ -573,7 +579,7 @@
 
   function onHidden() {
     if (!examActive()) return;
-    if (unloading) { if (!S.unloadAt) { S.unloadAt = Date.now(); save(); } return; }
+    if (unloading) { if (!S.unloadAt) { S.unloadAt = Date.now(); saveNow(); } return; }
     clearTimeout(blurTimer);
     if (away) return; // schon unterwegs (z. B. erst Kontrollzentrum, dann App-Wechsel)
     startAway('hidden', Date.now());

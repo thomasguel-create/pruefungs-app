@@ -60,7 +60,7 @@
     el.setSelectionRange(p, p);
   }
   function keepVisible() {
-    if (!target || !kb) return;
+    if (!target || !kb || target.tagName === 'TEXTAREA') return;
     const r = target.getBoundingClientRect(), top = kb.getBoundingClientRect().top;
     if (r.bottom > top - 8 && target.tagName !== 'TEXTAREA') window.scrollBy(0, r.bottom - top + 24);
   }
@@ -76,8 +76,19 @@
     if (k === '#enter') return mode === 'writing' ? '⏎' : 'weiter';
     return shift && page === 'abc' ? k.toUpperCase() : k;
   }
+  let renderedPage = null;
   function render() {
     if (!kb) return;
+    if (renderedPage === page) { // nur Beschriftung anpassen (z. B. Umschalttaste) – schneller als neu bauen
+      kb.querySelectorAll('.osk-key').forEach(b => {
+        const k = b.dataset.k, l = label(k);
+        if (b.textContent !== l) b.textContent = l;
+        if (b.dataset.l !== undefined) b.dataset.l = l;
+        if (k === '#shift') b.classList.toggle('on', !!shift);
+      });
+      return;
+    }
+    renderedPage = page;
     const title = document.createElement('div');
     title.className = 'osk-title';
     title.textContent = 'Prüfungs-Tastatur';
@@ -91,6 +102,7 @@
         if (k === '#shift' && shift) b.classList.add('on');
         b.textContent = label(k);
         b.dataset.k = k;
+        if (k[0] !== '#' || k.length === 1) b.dataset.l = label(k); // Vorschau über der Taste
         r.append(b);
       }
       kb.append(r);
@@ -104,39 +116,54 @@
     document.body.append(kb);
     // Fokus im Textfeld behalten
     ['mousedown', 'touchstart', 'pointerdown'].forEach(t => kb.addEventListener(t, e => e.preventDefault(), { passive: false }));
-    let active = null, startX = 0, trackpad = false, holdT = null, repT = null, acc = 0;
+    // Jeder Finger wird einzeln verfolgt (schnelles Tippen mit zwei Daumen).
+    // Zeichen werden sofort beim Antippen geschrieben; nur die Leertaste wartet aufs Loslassen
+    // (gedrückt halten = Cursor verschieben).
+    const touches = new Map();
+    function flushSpaces(exceptId) {
+      for (const [id, t] of touches) {
+        if (id !== exceptId && t.k === '#space' && !t.trackpad && !t.done) {
+          clearTimeout(t.holdT); t.done = true; press('#space', false);
+        }
+      }
+    }
     kb.addEventListener('pointerdown', e => {
       const b = e.target.closest('.osk-key'); if (!b) return;
-      active = b; b.classList.add('down'); startX = e.clientX; trackpad = false; acc = 0;
-      try { kb.setPointerCapture(e.pointerId); } catch (x) { }
       const k = b.dataset.k;
+      flushSpaces(e.pointerId); // noch gedrückte Leertaste zuerst schreiben
+      const t = { b, k, x: e.clientX, acc: 0, trackpad: false, done: false, holdT: null, repT: null };
+      touches.set(e.pointerId, t);
+      b.classList.add('down');
+      try { kb.setPointerCapture(e.pointerId); } catch (x) { }
       if (k === '#back') {
-        backspace();
-        holdT = setTimeout(() => { repT = setInterval(backspace, 70); }, 450);
+        backspace(); t.done = true;
+        t.holdT = setTimeout(() => { t.repT = setInterval(backspace, 70); }, 450);
       } else if (k === '#space') {
-        holdT = setTimeout(() => { trackpad = true; b.classList.add('track'); }, 350);
+        t.holdT = setTimeout(() => { if (!t.done) { t.trackpad = true; b.classList.add('track'); } }, 350);
+      } else {
+        press(k, false); t.done = true;
       }
     });
     kb.addEventListener('pointermove', e => {
-      if (!active || !trackpad) return;
-      acc += e.clientX - startX; startX = e.clientX;
-      while (Math.abs(acc) >= 10) { moveCaret(acc > 0 ? 1 : -1); acc -= acc > 0 ? 10 : -10; }
+      const t = touches.get(e.pointerId);
+      if (!t || !t.trackpad) return;
+      t.acc += e.clientX - t.x; t.x = e.clientX;
+      while (Math.abs(t.acc) >= 10) { moveCaret(t.acc > 0 ? 1 : -1); t.acc -= t.acc > 0 ? 10 : -10; }
     });
     const end = e => {
-      clearTimeout(holdT); clearInterval(repT);
-      if (!active) return;
-      const b = active, k = b.dataset.k; active = null;
-      b.classList.remove('down', 'track');
+      const t = touches.get(e.pointerId); if (!t) return;
+      touches.delete(e.pointerId);
+      clearTimeout(t.holdT); clearInterval(t.repT);
+      t.b.classList.remove('down', 'track');
       if (e.type === 'pointercancel') return;
-      press(k, trackpad);
-      trackpad = false;
+      if (t.k === '#space' && !t.trackpad && !t.done) press('#space', false);
     };
     kb.addEventListener('pointerup', end);
     kb.addEventListener('pointercancel', end);
   }
 
   function press(k, wasTrackpad) {
-    if (k === '#back') return; // schon beim Drücken gelöscht
+    if (k === '#back') return; // wird direkt beim Drücken gelöscht
     if (k === '#shift') {
       const now = Date.now();
       if (shift === 2) shift = 0;

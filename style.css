@@ -129,7 +129,15 @@ body.student.noselect input, body.student.noselect textarea { -webkit-user-selec
 .osk-r2 .osk-key { background: #dcf3dc; }
 .osk-r3 .osk-key { background: #dde9ff; }
 .osk-key { box-shadow: 0 2px 0 rgba(0,0,0,.35); }
-.osk-key.down { filter: brightness(.82); }
+.osk-key { position: relative; }
+.osk-key.down { box-shadow: inset 0 0 0 100px rgba(0,0,0,.15); }
+.osk-key.down[data-l]::after {
+  content: attr(data-l); position: absolute; left: 50%; bottom: calc(100% + 4px); transform: translateX(-50%);
+  min-width: 44px; height: 50px; padding: 0 6px; border-radius: 8px; background: #fff; color: #000;
+  box-shadow: 0 2px 8px rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center;
+  font-size: 30px; pointer-events: none; z-index: 2;
+}
+.osk-r0 .osk-key.down[data-l]::after { bottom: auto; top: -46px; height: 40px; font-size: 26px; }
 .osk-r2 .osk-fn, .osk-r3 .osk-fn { background: #f4a259; color: #1c1c1c; font-size: 15px; font-weight: 600; }
 .osk-fn.down { filter: brightness(1.15); }
 .osk-shift, .osk-back, .osk-sym, .osk-r2 .osk-123 { flex: 0 0 44px; max-width: none; font-size: 20px; }

@@ -222,12 +222,44 @@
   function renderExam() {
     const tabs = h('div', { class: 'tabs' },
       h('button', { class: tab === 'live' ? 'active' : '', onclick: () => { tab = 'live'; renderExam(); } }, 'Durchführung'),
+      h('button', { class: tab === 'items' ? 'active' : '', onclick: () => { tab = 'items'; renderExam(); } }, 'Aufgaben und Lösungen'),
       h('button', { class: tab === 'eval' ? 'active' : '', onclick: async () => { tab = 'eval'; await loadAttempts(); renderExam(); } }, 'Auswertung'));
     el.body = h('div');
     app.replaceChildren(topbar(), h('div', { class: 'wrap wide' },
-      h('div', { class: 'row' }, h('h1', { text: cur.title }), h('span', { class: 'muted', text: cur.class_label || '' })),
+      h('div', { class: 'row' }, h('h1', { text: cur.title }), h('span', { class: 'muted', text: cur.class_label || '' }),
+        h('span', { class: 'spacer' }), h('button', { class: 'secondary small', onclick: openPreview }, 'Schüleransicht testen')),
       tabs, el.body));
-    if (tab === 'live') renderLiveFrame(); else renderEval();
+    if (tab === 'live') renderLiveFrame(); else if (tab === 'items') renderItems(); else renderEval();
+  }
+
+  // ----- Vorschau -----
+  // Öffnet die echte Schülerseite mit dieser Prüfung; dort wird nichts gespeichert oder gesendet.
+  function openPreview() {
+    const payload = { label: 'Vorschau', attempt_status: 'active', exam_status: 'running', title: cur.title, class_label: cur.class_label,
+      duration_minutes: cur.duration_minutes, settings: cur.settings, content: cur.content, rev: 0, leave_count: 0,
+      started_at: new Date().toISOString(), server_now: new Date().toISOString() };
+    try { localStorage.setItem('pruefung_vorschau', JSON.stringify(payload)); } catch (e) { return alert('Vorschau nicht möglich: ' + e.message); }
+    window.open(STUDENT_URL + 'index.html?vorschau=1', '_blank');
+  }
+  function renderItems() {
+    const items = allItems(cur);
+    const total = items.reduce((x, i) => x + itemMax(i), 0);
+    const parts = (cur.content.parts || []).map(p => h('div', { class: 'card' },
+      h('h3', { text: p.title || '' }),
+      p.instructions ? h('p', { class: 'muted', text: p.instructions }) : null,
+      p.text ? h('details', null, h('summary', { text: 'Lesetext anzeigen' }),
+        h('div', { class: 'reading' }, String(p.text).split('\n').map((ln, i) => h('div', { class: 'ln' },
+          h('span', { class: 'no', text: p.line_numbers && (i + 1) % 5 === 0 ? String(i + 1) : '' }), h('span', { text: ln || '\u00a0' }))))) : null,
+      h('table', null, h('tr', null, ['Nr', 'Aufgabe', 'Lösung', 'P.'].map(t => h('th', { text: t }))),
+        items.filter(it => it.part === p).map(it => h('tr', null,
+          h('td', { text: it.n + '.' }),
+          h('td', null, it.prompt || '', it.options ? h('div', { class: 'small muted', text: it.options.map((o, i) => String.fromCharCode(97 + i) + ') ' + o).join('   ') }) : null),
+          h('td', { class: 'sol', text: it.type === 'writing' ? (itemMax(it) ? '(Lehrkraft bewertet)' : '(ohne Punkte)') : (itemMax(it) || it.type !== 'mc' ? solutionText(it) : '(Umfrage, ohne Punkte)') }),
+          h('td', { text: itemMax(it) || '–' })))) ));
+    rc(el.body,
+      h('div', { class: 'card row' }, h('strong', { text: items.length + ' Aufgaben · ' + total + ' Punkte · ' + cur.duration_minutes + ' Minuten' }),
+        h('span', { class: 'spacer' }), h('button', { class: 'small', onclick: openPreview }, 'Schüleransicht testen')),
+      parts);
   }
 
   // ----- Durchführung -----
@@ -450,10 +482,19 @@
       if (a && b) return a.localeCompare(b, 'de'); if (a) return -1; if (b) return 1; return x.label.localeCompare(y.label);
     });
     const joined = attempts.filter(a => a.status !== 'new').length;
+    const qr = h('div', { class: 'bqr' });
+    try {
+      const q = window.qrcode(0, 'M'); q.addData(STUDENT_URL); q.make();
+      qr.innerHTML = q.createSvgTag({ cellSize: 8, margin: 2, scalable: true });
+    } catch (e) { qr.textContent = ''; }
     rc(beamer,
-      h('div', { class: 'row' },
-        h('div', null, h('div', { class: 'blink-url', text: STUDENT_URL.replace(/^https?:\/\//, '') }),
-          h('div', { class: 'muted', text: 'Seite öffnen und deinen Code eingeben · ' + joined + ' von ' + attempts.length + ' angemeldet' })),
+      h('div', { class: 'row', style: 'align-items:flex-start;gap:24px' },
+        qr,
+        h('div', null,
+          h('div', { style: 'font-size:1.3rem', text: '1. QR-Code scannen oder Adresse eingeben:' }),
+          h('div', { class: 'blink-url', text: STUDENT_URL.replace(/^https?:\/\//, '') }),
+          h('div', { style: 'font-size:1.3rem;margin-top:6px', text: '2. Deinen Code eingeben.' }),
+          h('div', { class: 'muted', style: 'margin-top:6px', text: joined + ' von ' + attempts.length + ' angemeldet' })),
         h('span', { class: 'spacer' }),
         h('button', { class: 'secondary', onclick: closeBeamer }, 'Schließen (Esc)')),
       h('div', { class: 'bgrid' }, list.map(a => h('div', { class: 'bcard' + (a.status !== 'new' ? ' done' : '') },

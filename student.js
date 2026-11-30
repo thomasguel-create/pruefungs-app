@@ -10,6 +10,8 @@
   // S.token, S.payload (Aufgaben, Einstellungen, Zeiten), S.answers, S.rev (lokaler Stand),
   // S.serverRev (bestätigter Stand), S.pending (noch nicht gemeldete Ereignisse),
   // S.leaves, S.deviceChecked, S.phase, S.submitting, S.submitted
+  const QS = new URLSearchParams(location.search);
+  const PREVIEW = QS.has('vorschau');   // Vorschau aus der Lehrer-Ansicht: nichts wird gespeichert oder gesendet
   let S = load() || {};
   let clockOffset = 0;            // Serverzeit minus Gerätezeit
   let lastSyncOk = navigator.onLine;
@@ -19,11 +21,20 @@
   let unloading = false;          // Seite wird neu geladen/geschlossen (kein App-Wechsel)
   let listenersOn = false;
 
-  function load() { try { return JSON.parse(localStorage.getItem(LS_KEY)); } catch (e) { return null; } }
+  function load() {
+    if (PREVIEW) {
+      try {
+        const p = JSON.parse(localStorage.getItem('pruefung_vorschau'));
+        if (!p) return null;
+        return { token: 'vorschau', payload: p, answers: {}, rev: 0, serverRev: 0, pending: [], leaves: 0, phase: 'exam', deviceChecked: true };
+      } catch (e) { return null; }
+    }
+    try { return JSON.parse(localStorage.getItem(LS_KEY)); } catch (e) { return null; }
+  }
   // Auf dem Gerät speichern: höchstens alle 300 ms (schnelles Tippen bleibt flüssig),
   // sofort beim Verlassen der Seite und bei wichtigen Schritten (saveNow)
   let saveT = null;
-  function saveNow() { clearTimeout(saveT); saveT = null; try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) { /* Speicher voll/gesperrt */ } }
+  function saveNow() { clearTimeout(saveT); saveT = null; if (PREVIEW) return; try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) { /* Speicher voll/gesperrt */ } }
   function save() { if (!saveT) saveT = setTimeout(saveNow, 300); }
   window.addEventListener('pagehide', saveNow);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
@@ -44,6 +55,7 @@
 
   // ---------- Server ----------
   async function rpc(fn, body, opts) {
+    if (PREVIEW) throw new Error('Vorschau');
     const res = await fetch(CFG.SUPABASE_URL + '/rest/v1/rpc/' + fn, {
       method: 'POST', cache: 'no-store', keepalive: !!(opts && opts.keepalive),
       headers: { 'apikey': CFG.SUPABASE_KEY, 'Content-Type': 'application/json' },
@@ -89,6 +101,12 @@
 
   // ---------- Start ----------
   async function init() {
+    if (PREVIEW) {
+      if (!S.payload) return screen(h('div', { class: 'card' }, h('h1', { text: 'Vorschau' }), h('p', { text: 'Keine Vorschau gefunden. Bitte aus der Lehrer-Ansicht öffnen.' })));
+      S.payload.deadline = new Date(Date.now() + (S.payload.duration_minutes || 45) * 60000).toISOString();
+      lastSyncOk = true;
+      return enterExam();
+    }
     if (S.submitted) return renderSubmitted();
     if (!S.token) return renderCode();
     try {
@@ -157,6 +175,8 @@
       h('h1', { text: 'Prüfung' }),
       h('p', { text: 'Gib den Code von deinem Codezettel ein.' }),
       inp, err, h('div', { style: 'height:12px' }), btn));
+    const pre = (QS.get('c') || '').trim().toUpperCase();
+    if (/^[A-Z0-9]{6}$/.test(pre)) inp.value = pre;
     setTimeout(() => inp.focus(), 50);
   }
 
@@ -393,6 +413,7 @@
   function scheduleSync(ms) { clearTimeout(syncTimer); syncTimer = setTimeout(doSync, ms); }
 
   async function doSync() {
+    if (PREVIEW) return;
     if (!S.token || S.submitted || S.phase !== 'exam') return;
     if (syncing) { syncAgain = true; return; }
     syncing = true;
@@ -429,6 +450,7 @@
 
   function updateStatus() {
     if (!ui.status) return;
+    if (PREVIEW) { ui.status.textContent = 'Vorschau – nichts wird gespeichert'; ui.status.className = 'pill warn'; return; }
     let t, c;
     if (S.submitting) { t = 'Wird abgegeben …'; c = 'warn'; }
     else if ((S.serverRev || 0) >= (S.rev || 0) && lastSyncOk) { t = '✓ Auf dem Server gespeichert'; c = 'ok'; }
@@ -511,6 +533,13 @@
   }
 
   async function submit() {
+    if (PREVIEW) {
+      stopAll(); document.body.classList.remove('locked', 'noselect');
+      document.querySelectorAll('.overlay').forEach(o => o.remove());
+      return screen(h('div', { class: 'card center' }, h('h1', { text: 'Vorschau beendet' }),
+        h('p', { text: 'In der echten Prüfung wäre jetzt abgegeben. In der Vorschau wurde nichts gespeichert.' }),
+        h('button', { class: 'secondary', onclick: () => location.reload() }, 'Vorschau neu starten')));
+    }
     clearTimeout(retryTimer);
     updateStatus();
     showSubmitOverlay(document.getElementById('subtext') ? document.getElementById('subtext').textContent : 'Deine Antworten werden gesendet …');

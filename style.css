@@ -215,6 +215,8 @@ td textarea { min-width: 180px; font-size: .85rem; padding: 4px; }
 .bcard .bname { font-size: 1.4rem; font-weight: 600; }
 .bcard .bcode { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 2.3rem; font-weight: 700; letter-spacing: .15em; }
 .bcard.done { opacity: .35; }
+.bqr { width: 230px; height: 230px; flex: none; }
+.bqr svg { width: 100%; height: 100%; display: block; }
 
 /* ---------- Druck ---------- */
 #print { display: none; }

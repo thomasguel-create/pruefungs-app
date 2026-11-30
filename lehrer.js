@@ -334,6 +334,7 @@
             await loadAttempts(); el.codes.dataset.built = ''; renderLive();
           } }, attempts.length ? 'weitere Codes erzeugen' : 'Codes erzeugen'),
           h('span', { class: 'spacer' }),
+          h('button', { class: 'small', onclick: pasteNames }, 'Namensliste einfügen'),
           h('button', { class: 'secondary small', disabled: !attempts.length, onclick: openBeamer }, 'Codes am Beamer zeigen'),
           h('button', { class: 'secondary small', disabled: !attempts.length, onclick: printCodes }, 'Codezettel drucken')));
     }
@@ -463,6 +464,51 @@
       editSeats ? h('div', { class: 'row small muted', style: 'margin:6px 0' }, 'Kacheln mit der Maus auf einen anderen Platz ziehen. Spalten: ', colsIn) : null,
       attempts.length ? grid : h('p', { class: 'muted', text: 'Noch keine Codes erzeugt.' }),
       h('p', { class: 'small muted', text: 'Rot blinkend: gerade nicht auf der Seite · Orange: war schon weg · Grün: schreibt · Blau: abgegeben · Zahl oben rechts: wie oft verlassen. Namen und Sitzplan bleiben nur in diesem Browser.' }));
+  }
+
+  // ----- Namensliste: Codes automatisch erzeugen und zuweisen -----
+  function pasteNames() {
+    const ta = h('textarea', { rows: '14', placeholder: 'Ein Name pro Zeile, z. B. aus der Klassenliste kopiert' });
+    const sort = h('input', { type: 'checkbox' }); sort.checked = true;
+    const info = h('div', { class: 'small muted' });
+    const btn = h('button', null, 'Codes zuweisen');
+    const parse = () => {
+      const seen = new Set();
+      let list = ta.value.split(/\r?\n|;|\t/).map(x => x.replace(/^\s*\d+[.)]?\s+/, '').trim()).filter(x => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()));
+      if (sort.checked) list = list.sort((a, b) => a.localeCompare(b, 'de'));
+      return list;
+    };
+    const upd = () => {
+      const list = parse(), N = names();
+      const free = attempts.filter(a => !N[a.id] && a.status === 'new').length;
+      const neu = Math.max(0, list.length - free);
+      info.textContent = list.length + ' Namen · ' + free + ' freie Codes vorhanden · ' + neu + ' neue Codes werden erzeugt';
+    };
+    ta.addEventListener('input', upd); sort.addEventListener('change', upd);
+    const ov = modal('Namensliste einfügen',
+      h('p', { class: 'small muted', text: 'Jeder Name bekommt einen eigenen Code. Fehlende Codes werden automatisch erzeugt. Die Namen bleiben nur in diesem Browser.' }),
+      ta, h('label', { class: 'check' }, sort, h('span', { text: 'alphabetisch sortieren' })), info, h('div', { style: 'height:8px' }), btn);
+    btn.addEventListener('click', async () => {
+      const list = parse(); if (!list.length) return;
+      btn.disabled = true; btn.textContent = 'Wird erzeugt …';
+      let N = names();
+      let free = attempts.filter(a => !N[a.id] && a.status === 'new').sort((x, y) => x.label.localeCompare(y.label));
+      const need = list.length - free.length;
+      if (need > 0) {
+        const { error } = await sb.rpc('teacher_create_attempts', { p_exam: cur.id, p_count: need });
+        if (error) { btn.disabled = false; btn.textContent = 'Codes zuweisen'; return alert('Fehler: ' + error.message); }
+        await loadAttempts();
+        N = names();
+        free = attempts.filter(a => !N[a.id] && a.status === 'new').sort((x, y) => x.label.localeCompare(y.label));
+      }
+      list.forEach((n, i) => { if (free[i]) N[free[i].id] = n; });
+      LS.set('names_' + cur.id, N);
+      ov.remove();
+      if (el.codes) el.codes.dataset.built = '';
+      renderLive();
+    });
+    setTimeout(() => ta.focus(), 50);
+    upd();
   }
 
   // ----- Codes am Beamer -----

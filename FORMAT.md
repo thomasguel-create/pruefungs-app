@@ -9,7 +9,7 @@ Eine Prüfung ist eine JSON-Datei. Beispiel: `beispiel-ka.json`.
 | `title` | ja | Titel der Arbeit |
 | `class_label` | nein | Klasse, z. B. `BF1F` |
 | `duration_minutes` | nein | Bearbeitungszeit, Standard 45 |
-| `settings` | nein | `leave_mode`: `warn` (Standard) oder `strict` · `writing_mode`: `digital` oder `paper` · `aids`: erlaubte Hilfsmittel (Text) |
+| `settings` | nein | `leave_mode`: `warn` (Standard) oder `strict` · `writing_mode`: `digital` oder `paper` · `aids`: erlaubte Hilfsmittel (Text) · `keyboard_gaps`: eigene Tastatur bei Lücken (Standard `true`) · `keyboard_writing`: eigene Tastatur beim Writing (Standard `false`) |
 | `parts` | ja | Liste der Teile |
 
 ## Teil (`parts[]`)

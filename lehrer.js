@@ -264,8 +264,11 @@
         h('option', { value: 'digital', text: 'Writing digital' }), h('option', { value: 'paper', text: 'Writing auf Papier' }));
       wr.value = s.writing_mode || 'digital';
       const aids = h('input', { type: 'text', value: s.aids || '', placeholder: 'z. B. keine / Wörterbuch', disabled: !editable, style: 'width:260px' });
+      const kbGap = h('input', { type: 'checkbox', disabled: !editable }); kbGap.checked = s.keyboard_gaps !== false;
+      const kbWr = h('input', { type: 'checkbox', disabled: !editable }); kbWr.checked = !!s.keyboard_writing;
       const saveBtn = h('button', { class: 'small', disabled: !editable, onclick: async () => {
-        const settings = Object.assign({}, cur.settings, { leave_mode: leave.value, writing_mode: wr.value, aids: aids.value.trim() });
+        const settings = Object.assign({}, cur.settings, { leave_mode: leave.value, writing_mode: wr.value, aids: aids.value.trim(),
+          keyboard_gaps: kbGap.checked, keyboard_writing: kbWr.checked });
         const { error } = await sb.from('exams').update({ duration_minutes: Number(dur.value), settings }).eq('id', cur.id);
         if (error) return alert('Fehler: ' + error.message);
         await refreshExam(); el.settings.dataset.built = ''; renderLive();
@@ -275,6 +278,8 @@
         h('div', { class: 'row', style: 'margin-top:6px' }, h('span', { text: 'Verlassen' }), leave),
         h('div', { class: 'row', style: 'margin-top:6px' }, h('span', { text: 'Writing' }), wr),
         h('div', { class: 'row', style: 'margin-top:6px' }, h('span', { text: 'Erlaubte Hilfsmittel' }), aids),
+        h('div', { class: 'row', style: 'margin-top:6px' }, h('span', { text: 'Eigene Tastatur (Handy/Tablet):' }),
+          h('label', { class: 'row' }, kbGap, 'bei Lücken'), h('label', { class: 'row' }, kbWr, 'beim Writing')),
         h('div', { style: 'height:8px' }), saveBtn);
     }
 

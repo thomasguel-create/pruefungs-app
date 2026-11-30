@@ -318,6 +318,7 @@
       const inp = h('input', Object.assign({ type: 'text', class: 'gap', 'aria-label': 'Lücke ' + n }, NOHELP));
       inp.value = A[it.id] || '';
       inp.addEventListener('input', () => setAnswer(it.id, inp.value));
+      if (st.keyboard_gaps !== false && window.OSK) OSK.attach(inp, { mode: 'gap' });
       const parts = String(it.prompt || '').split(/_{3,}/);
       const line = h('div', null, num);
       if (parts.length > 1) { line.append(parts[0], inp, parts.slice(1).join('___')); }
@@ -357,6 +358,7 @@
         const count = () => { const w = ta.value.trim() ? ta.value.trim().split(/\s+/).length : 0; wc.textContent = w + ' Wörter' + limits; };
         ta.addEventListener('input', () => { setAnswer(it.id, ta.value); count(); });
         count();
+        if (st.keyboard_writing && window.OSK) OSK.attach(ta, { mode: 'writing' });
         wrap.append(ta, wc);
       }
     }
@@ -529,6 +531,7 @@
   }
 
   function stopAll() {
+    if (window.OSK) OSK.hide();
     clearInterval(heartbeat); clearInterval(ticker); clearInterval(waitPoll);
     clearTimeout(syncTimer); clearTimeout(retryTimer);
     heartbeat = ticker = waitPoll = syncTimer = retryTimer = null;

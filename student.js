@@ -49,7 +49,8 @@
 
   const ERR = {
     code_invalid: 'Diesen Code gibt es nicht. Bitte genau abtippen.',
-    exam_not_open: 'Die Prüfung ist noch nicht freigeschaltet oder schon beendet.',
+    exam_not_open: 'Die Prüfung ist noch nicht freigeschaltet. Warte kurz und tippe dann nochmal auf „Weiter“.',
+    exam_closed: 'Diese Prüfung ist schon beendet.',
     already_submitted: 'Mit diesem Code wurde schon abgegeben.',
     code_used: 'Dieser Code wird schon auf einem anderen Gerät benutzt. Melde dich bei deiner Lehrkraft.',
     replaced: 'Dieser Zugang wurde von deiner Lehrkraft beendet (Gerätewechsel). Melde dich bei deiner Lehrkraft.',

@@ -1,0 +1,633 @@
+/* Schülerseite der Prüfungs-App
+   Ablauf: Code → Gerätecheck → Regeln → Prüfung → Abgabe bestätigt */
+(() => {
+  'use strict';
+  const CFG = window.APP_CONFIG;
+  const LS_KEY = 'pruefung_v1';
+  const app = document.getElementById('app');
+
+  // ---------- Zustand ----------
+  // S.token, S.payload (Aufgaben, Einstellungen, Zeiten), S.answers, S.rev (lokaler Stand),
+  // S.serverRev (bestätigter Stand), S.pending (noch nicht gemeldete Ereignisse),
+  // S.leaves, S.deviceChecked, S.phase, S.submitting, S.submitted
+  let S = load() || {};
+  let clockOffset = 0;            // Serverzeit minus Gerätezeit
+  let lastSyncOk = navigator.onLine;
+  let syncing = false, syncAgain = false, syncTimer = null;
+  let heartbeat = null, ticker = null, retryTimer = null, waitPoll = null;
+  let away = false, awayStart = 0, blurStart = 0, lastBigInput = 0;
+  let unloading = false;          // Seite wird neu geladen/geschlossen (kein App-Wechsel)
+  let listenersOn = false;
+
+  function load() { try { return JSON.parse(localStorage.getItem(LS_KEY)); } catch (e) { return null; } }
+  function save() { try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) { /* Speicher voll/gesperrt */ } }
+  function uuid() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+      const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+    });
+  }
+  function nowIso() { return new Date().toISOString(); }
+  function mkEvent(type, extra) {
+    const e = { id: uuid(), type, t: nowIso() };
+    if (extra && extra.ms != null) e.ms = Math.round(extra.ms);
+    if (extra && extra.d) e.d = extra.d;
+    return e;
+  }
+  function pushEvent(type, extra) { S.pending = S.pending || []; const e = mkEvent(type, extra); S.pending.push(e); save(); return e; }
+
+  // ---------- Server ----------
+  async function rpc(fn, body, opts) {
+    const res = await fetch(CFG.SUPABASE_URL + '/rest/v1/rpc/' + fn, {
+      method: 'POST', cache: 'no-store', keepalive: !!(opts && opts.keepalive),
+      headers: { 'apikey': CFG.SUPABASE_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+
+  const ERR = {
+    code_invalid: 'Diesen Code gibt es nicht. Bitte genau abtippen.',
+    exam_not_open: 'Die Prüfung ist noch nicht freigeschaltet oder schon beendet.',
+    already_submitted: 'Mit diesem Code wurde schon abgegeben.',
+    code_used: 'Dieser Code wird schon auf einem anderen Gerät benutzt. Melde dich bei deiner Lehrkraft.',
+    replaced: 'Dieser Zugang wurde von deiner Lehrkraft beendet (Gerätewechsel). Melde dich bei deiner Lehrkraft.',
+    token_invalid: 'Dein Zugang ist nicht mehr gültig. Melde dich bei deiner Lehrkraft.',
+    exam_not_running: 'Die Prüfung wurde noch nicht gestartet.'
+  };
+
+  // ---------- DOM-Helfer ----------
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    if (attrs) for (const k in attrs) {
+      const v = attrs[k];
+      if (v == null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (k === 'text') el.textContent = v;
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : String(kid));
+    return el;
+  }
+  function screen(...kids) { app.replaceChildren(h('div', { class: 'wrap' }, ...kids)); window.scrollTo(0, 0); }
+  function toast(msg) {
+    const t = h('div', { class: 'toast', text: msg }); document.body.append(t); setTimeout(() => t.remove(), 3500);
+  }
+  function fmtTime(iso) { const d = new Date(iso); return d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); }
+  const NOHELP = { autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false',
+    'data-gramm': 'false', 'data-gramm_editor': 'false', 'data-enable-grammarly': 'false' };
+
+  // ---------- Start ----------
+  async function init() {
+    if (S.submitted) return renderSubmitted();
+    if (!S.token) return renderCode();
+    try {
+      const p = await rpc('student_resume', { p_token: S.token });
+      await handlePayload(p);
+    } catch (e) {
+      // offline: mit gespeichertem Stand weitermachen
+      if (S.payload && (S.phase === 'exam')) { lastSyncOk = false; enterExam(); }
+      else renderCode('Keine Verbindung zum Server. Prüfe dein WLAN und lade die Seite neu.');
+    }
+  }
+
+  async function handlePayload(p) {
+    if (p.error) return fatal(p.error);
+    clockOffset = Date.parse(p.server_now) - Date.now();
+    const answers = p.answers || {};
+    S.payload = p; delete S.payload.answers;
+    if ((p.rev || 0) >= (S.rev || 0)) { S.answers = answers; S.rev = p.rev || 0; }
+    S.serverRev = p.rev || 0;
+    S.leaves = p.leave_count || 0;
+    S.pending = S.pending || [];
+    save();
+    if (p.attempt_status === 'submitted') { markSubmitted(p.submitted_at); return; }
+    if (p.attempt_status === 'joined') { return S.deviceChecked ? renderRules() : renderCheck(); }
+    enterExam();
+  }
+
+  async function fatal(code) {
+    // Bei Gerätewechsel: lokalen Entwurf noch als separate Fassung an die Lehrkraft schicken
+    if (code === 'replaced' && S.token && S.answers && Object.keys(S.answers).length) {
+      try { await rpc('student_sync', { p_token: S.token, p_answers: S.answers, p_rev: S.rev || 0, p_events: [], p_client_now: nowIso(), p_visible: true }); } catch (e) { }
+    }
+    stopAll();
+    S = {}; save();
+    document.body.classList.remove('locked', 'noselect');
+    screen(h('div', { class: 'card' },
+      h('h1', { text: 'Zugang beendet' }),
+      h('p', { class: 'msg err', text: ERR[code] || 'Fehler: ' + code }),
+      h('button', { class: 'secondary', onclick: () => renderCode() }, 'Neuen Code eingeben')));
+  }
+
+  // ---------- 1. Code ----------
+  function renderCode(msg) {
+    S.phase = 'code'; save();
+    const inp = h('input', Object.assign({ type: 'text', class: 'code-input', maxlength: '6', inputmode: 'text', placeholder: 'CODE' }, NOHELP));
+    const err = h('div', { class: 'msg err' + (msg ? '' : ' hidden'), text: msg || '' });
+    const btn = h('button', { class: 'big' }, 'Weiter');
+    async function go() {
+      const code = inp.value.trim().toUpperCase();
+      if (code.length !== 6) { err.textContent = 'Der Code hat 6 Zeichen.'; err.classList.remove('hidden'); return; }
+      btn.disabled = true; btn.textContent = 'Prüfe …';
+      try {
+        const p = await rpc('student_join', { p_code: code });
+        if (p.error) { err.textContent = ERR[p.error] || p.error; err.classList.remove('hidden'); btn.disabled = false; btn.textContent = 'Weiter'; return; }
+        S = { token: p.token, answers: {}, rev: 0, serverRev: 0, pending: [], leaves: 0 };
+        delete p.token;
+        await handlePayload(p);
+      } catch (e) {
+        err.textContent = 'Keine Verbindung zum Server. Prüfe dein WLAN.'; err.classList.remove('hidden');
+        btn.disabled = false; btn.textContent = 'Weiter';
+      }
+    }
+    btn.addEventListener('click', go);
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    screen(h('div', { class: 'card' },
+      h('h1', { text: 'Prüfung' }),
+      h('p', { text: 'Gib den Code von deinem Codezettel ein.' }),
+      inp, err, h('div', { style: 'height:12px' }), btn));
+    setTimeout(() => inp.focus(), 50);
+  }
+
+  // ---------- 2. Gerätecheck ----------
+  function renderCheck() {
+    S.phase = 'check'; save();
+    const boxes = [];
+    function item(text, detail) {
+      const cb = h('input', { type: 'checkbox' }); boxes.push(cb);
+      cb.addEventListener('change', upd);
+      return h('label', { class: 'check' }, cb, h('span', null, h('strong', { text }), detail ? h('div', { class: 'small muted' }, detail) : null));
+    }
+    const btn = h('button', { class: 'big', disabled: true }, 'Weiter');
+    function upd() { btn.disabled = !boxes.every(b => b.checked); }
+    btn.addEventListener('click', () => { S.deviceChecked = true; save(); renderRules(); });
+    screen(h('div', { class: 'card' },
+      h('h1', { text: 'Bevor es losgeht' }),
+      h('p', { class: 'muted', text: 'Nachrichten-Banner kann die Seite nicht verhindern. Deshalb:' }),
+      item('„Nicht stören“ ist eingeschaltet',
+        h('div', null,
+          h('div', { text: 'iPhone: Von oben rechts nach unten wischen → Fokus → „Nicht stören“.' }),
+          h('div', { text: 'Android: Von oben nach unten wischen → „Bitte nicht stören“ antippen.' }))),
+      item('Alle anderen Apps und Tabs sind geschlossen'),
+      item('Akku mindestens 30 % oder Ladekabel dabei'),
+      h('div', { style: 'height:8px' }), btn));
+  }
+
+  // ---------- 3. Regeln ----------
+  function renderRules(msg) {
+    S.phase = 'rules'; save();
+    const p = S.payload, st = p.settings || {};
+    const cb = h('input', { type: 'checkbox' });
+    const btn = h('button', { class: 'big', disabled: true }, 'Prüfung beginnen');
+    const wait = h('p', { class: 'msg warn' });
+    const err = h('div', { class: 'msg err' + (msg ? '' : ' hidden'), text: msg || '' });
+    function upd() {
+      const running = S.payload.exam_status === 'running';
+      wait.textContent = running ? 'Die Prüfung läuft. Du kannst beginnen.' : 'Warte, bis deine Lehrkraft die Prüfung startet …';
+      wait.className = 'msg ' + (running ? 'ok' : 'warn');
+      btn.disabled = !(cb.checked && running);
+    }
+    cb.addEventListener('change', upd);
+    btn.addEventListener('click', async () => {
+      requestFs(); // muss direkt im Klick passieren
+      btn.disabled = true; btn.textContent = 'Startet …';
+      try {
+        const r = await rpc('student_begin', { p_token: S.token });
+        if (r.error === 'exam_not_running') { S.payload.exam_status = 'open'; btn.textContent = 'Prüfung beginnen'; upd(); return; }
+        if (r.error) return fatal(r.error);
+        clearInterval(waitPoll); waitPoll = null;
+        await handlePayload(r);
+      } catch (e) {
+        err.textContent = 'Keine Verbindung. Bitte nochmal versuchen.'; err.classList.remove('hidden');
+        btn.textContent = 'Prüfung beginnen'; upd();
+      }
+    });
+    const rules = [
+      'Bleib die ganze Zeit auf dieser Seite.',
+      'Wenn du die Seite verlässt (andere App, anderer Tab, Startbildschirm), wird das mit Uhrzeit gespeichert und deiner Lehrkraft angezeigt.',
+      st.leave_mode === 'strict'
+        ? 'Ab dem 2. Verlassen wird deine Prüfung gesperrt, bis deine Lehrkraft dich wieder freigibt. Deine Antworten bleiben erhalten.'
+        : 'Ab dem 2. Verlassen wird deine Lehrkraft besonders darauf hingewiesen.',
+      'Kopieren und Einfügen sind gesperrt.',
+      'Deine Antworten werden automatisch gespeichert. Oben siehst du, ob sie auf dem Server sind.',
+      'Abgegeben ist erst, wenn „Abgabe bestätigt“ erscheint.'
+    ];
+    if (st.writing_mode === 'paper') rules.push('Den Writing-Teil schreibst du auf Papier.');
+    if (st.aids) rules.push('Erlaubte Hilfsmittel: ' + st.aids);
+    screen(h('div', { class: 'card' },
+      h('h1', { text: p.title }),
+      h('p', { class: 'muted', text: (p.class_label ? p.class_label + ' · ' : '') + 'Nr. ' + p.label + ' · ' + p.duration_minutes + ' Minuten' }),
+      h('h2', { text: 'Regeln' }),
+      h('ul', null, rules.map(r => h('li', { text: r }))),
+      h('label', { class: 'check' }, cb, h('span', { text: 'Ich habe die Regeln gelesen.' })),
+      wait, err, btn));
+    upd();
+    clearInterval(waitPoll);
+    waitPoll = setInterval(async () => {
+      if (S.phase !== 'rules') { clearInterval(waitPoll); return; }
+      try {
+        const r = await rpc('student_sync', { p_token: S.token, p_answers: null, p_rev: S.rev || 0, p_events: [], p_client_now: nowIso(), p_visible: true });
+        if (r.error) { clearInterval(waitPoll); return fatal(r.error); }
+        S.payload.exam_status = r.exam_status; S.payload.deadline = r.deadline; save(); upd();
+      } catch (e) { }
+    }, 3000);
+  }
+
+  // ---------- Vollbild ----------
+  function fsSupported() { const d = document.documentElement; return !!(d.requestFullscreen || d.webkitRequestFullscreen); }
+  function inFs() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+  function requestFs() {
+    const d = document.documentElement;
+    try {
+      if (d.requestFullscreen) d.requestFullscreen().catch(() => { });
+      else if (d.webkitRequestFullscreen) d.webkitRequestFullscreen();
+    } catch (e) { }
+  }
+
+  // ---------- 4. Prüfung ----------
+  const ui = {};
+  function enterExam() {
+    S.phase = 'exam'; save();
+    document.body.classList.add('noselect');
+    renderExam();
+    addListeners();
+    clearInterval(heartbeat); heartbeat = setInterval(() => doSync(), 10000);
+    clearInterval(ticker); ticker = setInterval(tick, 1000); tick();
+    applyStatus(S.payload.attempt_status);
+    // Seite war neu geladen oder geschlossen: kurz = nur protokollieren, lang = zählt als Verlassen
+    if (S.unloadAt) {
+      const ms = Date.now() - S.unloadAt;
+      delete S.unloadAt;
+      if (ms > 15000) {
+        pushEvent('leave', { d: { art: 'Seite war geschlossen' } });
+        pushEvent('return', { ms });
+        if (!S.submitting) showLeaveWarning();
+      } else pushEvent('reload', { ms });
+      save();
+    }
+    if (S.submitting) submit();
+    else scheduleSync(0);
+  }
+
+  function renderExam() {
+    const p = S.payload, st = p.settings || {};
+    ui.timer = h('span', { class: 'timer' }, '--:--');
+    ui.status = h('span', { class: 'pill muted' }, '…');
+    const head = h('div', { class: 'examhead' },
+      h('span', { class: 'title', text: p.title + ' · Nr. ' + p.label }), ui.timer, ui.status);
+    const body = h('div', { class: 'wrap' });
+    let n = 0;
+    for (const part of (p.content.parts || [])) {
+      const sec = h('div', { class: 'part' });
+      if (part.title) sec.append(h('h2', { text: part.title }));
+      if (part.instructions) sec.append(h('p', { class: 'muted', text: part.instructions }));
+      if (part.text) sec.append(readingText(part));
+      for (const it of (part.items || [])) { n++; sec.append(renderItem(it, n, st)); }
+      body.append(sec);
+    }
+    ui.submitBtn = h('button', { class: 'big', onclick: confirmSubmit }, 'Abgeben');
+    body.append(h('div', { class: 'card' }, ui.submitBtn));
+    ui.fsbar = h('div', { class: 'fsbar hidden' },
+      h('button', { onclick: requestFs }, 'Zurück in den Vollbildmodus'));
+    app.replaceChildren(head, body, ui.fsbar);
+    updateStatus();
+  }
+
+  function readingText(part) {
+    const box = h('div', { class: 'reading' });
+    const lines = String(part.text).split('\n');
+    if (part.line_numbers) {
+      lines.forEach((ln, i) => {
+        const no = (i + 1) % 5 === 0 ? String(i + 1) : '';
+        box.append(h('div', { class: 'ln' }, h('span', { class: 'no', text: no }), h('span', { text: ln || ' ' })));
+      });
+    } else lines.forEach(ln => box.append(h('p', { text: ln })));
+    return box;
+  }
+
+  function renderItem(it, n, st) {
+    const wrap = h('div', { class: 'item' });
+    const num = h('span', { class: 'num', text: n + '.' });
+    const pts = h('span', { class: 'pts', text: ' (' + (it.points || 1) + ' P.)' });
+    const A = S.answers || {};
+    if (it.type === 'gap') {
+      const inp = h('input', Object.assign({ type: 'text', class: 'gap', 'aria-label': 'Lücke ' + n }, NOHELP));
+      inp.value = A[it.id] || '';
+      inp.addEventListener('input', () => setAnswer(it.id, inp.value));
+      const parts = String(it.prompt || '').split(/_{3,}/);
+      const line = h('div', null, num);
+      if (parts.length > 1) { line.append(parts[0], inp, parts.slice(1).join('___')); }
+      else { line.append(it.prompt || '', h('br'), inp); }
+      line.append(pts);
+      wrap.append(line);
+    } else if (it.type === 'mc') {
+      wrap.append(h('div', null, num, it.prompt || '', pts));
+      const opts = h('div', { class: 'opts' });
+      (it.options || []).forEach((o, i) => {
+        const r = h('input', { type: 'radio', name: 'mc_' + it.id });
+        const lab = h('label', { class: 'opt' + (A[it.id] === i ? ' sel' : '') }, r, h('span', { text: String.fromCharCode(97 + i) + ')  ' + o }));
+        r.checked = A[it.id] === i;
+        r.addEventListener('change', () => {
+          setAnswer(it.id, i);
+          opts.querySelectorAll('.opt').forEach(x => x.classList.remove('sel')); lab.classList.add('sel');
+        });
+        opts.append(lab);
+      });
+      wrap.append(opts);
+    } else if (it.type === 'tf') {
+      wrap.append(h('div', null, num, it.prompt || '', pts));
+      const bT = h('button', { type: 'button' }, 'True'), bF = h('button', { type: 'button' }, 'False');
+      const sync = () => { bT.classList.toggle('sel', S.answers[it.id] === true); bF.classList.toggle('sel', S.answers[it.id] === false); };
+      bT.addEventListener('click', () => { setAnswer(it.id, true); sync(); });
+      bF.addEventListener('click', () => { setAnswer(it.id, false); sync(); });
+      wrap.append(h('div', { class: 'tf' }, bT, bF)); sync();
+    } else if (it.type === 'writing') {
+      wrap.append(h('div', null, num, it.prompt || '', pts));
+      if (st.writing_mode === 'paper') {
+        wrap.append(h('p', { class: 'paper-note', text: 'Diesen Teil schreibst du auf Papier.' }));
+      } else {
+        const ta = h('textarea', Object.assign({ rows: '14' }, NOHELP));
+        ta.value = A[it.id] || '';
+        const wc = h('div', { class: 'wc' });
+        const limits = (it.min_words || it.max_words) ? ' (Vorgabe: ' + (it.min_words || '') + '–' + (it.max_words || '') + ')' : '';
+        const count = () => { const w = ta.value.trim() ? ta.value.trim().split(/\s+/).length : 0; wc.textContent = w + ' Wörter' + limits; };
+        ta.addEventListener('input', () => { setAnswer(it.id, ta.value); count(); });
+        count();
+        wrap.append(ta, wc);
+      }
+    }
+    return wrap;
+  }
+
+  function setAnswer(id, val) {
+    if (document.body.classList.contains('locked')) return;
+    S.answers = S.answers || {};
+    S.answers[id] = val;
+    S.rev = (S.rev || 0) + 1;
+    save(); updateStatus(); scheduleSync(1500);
+  }
+
+  // ---------- Speichern / Abgleich ----------
+  function scheduleSync(ms) { clearTimeout(syncTimer); syncTimer = setTimeout(doSync, ms); }
+
+  async function doSync() {
+    if (!S.token || S.submitted || S.phase !== 'exam') return;
+    if (syncing) { syncAgain = true; return; }
+    syncing = true;
+    const events = (S.pending || []).slice(0, 250);
+    const rev = S.rev || 0;
+    const answers = rev > (S.serverRev || 0) ? S.answers : null;
+    try {
+      const r = await rpc('student_sync', {
+        p_token: S.token, p_answers: answers, p_rev: rev, p_events: events,
+        p_client_now: nowIso(), p_visible: document.visibilityState === 'visible'
+      });
+      if (r.error) { syncing = false; return fatal(r.error); }
+      lastSyncOk = true;
+      ackEvents(events);
+      S.serverRev = Math.max(S.serverRev || 0, r.rev || 0);
+      S.leaves = r.leave_count;
+      S.payload.deadline = r.deadline; S.payload.exam_status = r.exam_status; S.payload.attempt_status = r.attempt_status;
+      clockOffset = Date.parse(r.server_now) - Date.now();
+      save();
+      applyStatus(r.attempt_status);
+      if (r.attempt_status === 'submitted') { markSubmitted(r.submitted_at); }
+      else if (r.exam_status === 'closed' && !S.submitting) { timeUp('Deine Lehrkraft hat die Prüfung beendet.'); }
+    } catch (e) {
+      lastSyncOk = false;
+    } finally {
+      syncing = false; updateStatus();
+      if (syncAgain) { syncAgain = false; scheduleSync(300); }
+    }
+  }
+  function ackEvents(events) {
+    const sent = new Set(events.map(e => e.id));
+    S.pending = (S.pending || []).filter(e => !sent.has(e.id));
+  }
+
+  function updateStatus() {
+    if (!ui.status) return;
+    let t, c;
+    if (S.submitting) { t = 'Wird abgegeben …'; c = 'warn'; }
+    else if ((S.serverRev || 0) >= (S.rev || 0) && lastSyncOk) { t = '✓ Auf dem Server gespeichert'; c = 'ok'; }
+    else if (!lastSyncOk || !navigator.onLine) { t = 'Offline – nur auf diesem Gerät gespeichert'; c = 'warn'; }
+    else { t = 'Wird gespeichert …'; c = 'muted'; }
+    ui.status.textContent = t; ui.status.className = 'pill ' + c;
+  }
+
+  function applyStatus(st) {
+    const paused = st === 'paused';
+    let ov = document.getElementById('pauseov');
+    if (paused && !ov) {
+      ov = h('div', { class: 'overlay', id: 'pauseov' }, h('div', { class: 'modal center' },
+        h('h2', { text: 'Prüfung pausiert' }),
+        h('p', { text: 'Warte, bis deine Lehrkraft dich wieder freigibt. Deine Antworten bleiben erhalten.' })));
+      document.body.append(ov);
+      document.body.classList.add('locked');
+      clearInterval(heartbeat); heartbeat = setInterval(() => doSync(), 3000);
+    } else if (!paused && ov) {
+      ov.remove();
+      if (!S.submitting) document.body.classList.remove('locked');
+      clearInterval(heartbeat); heartbeat = setInterval(() => doSync(), 10000);
+    }
+  }
+
+  // ---------- Zeit ----------
+  function tick() {
+    if (!ui.timer || !S.payload) return;
+    const dl = S.payload.deadline ? Date.parse(S.payload.deadline) : null;
+    if (!dl) { ui.timer.textContent = '--:--'; return; }
+    const left = dl - (Date.now() + clockOffset);
+    const s = Math.max(0, Math.floor(left / 1000));
+    ui.timer.textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+    ui.timer.classList.toggle('low', s < 300);
+    if (left <= 0 && !S.submitting && !S.submitted) timeUp('Die Zeit ist abgelaufen.');
+  }
+
+  function timeUp(reason) {
+    if (S.submitting || S.submitted) return;
+    S.submitting = true; save();
+    document.body.classList.add('locked');
+    showSubmitOverlay(reason + ' Deine Antworten werden jetzt abgegeben.');
+    submit();
+  }
+
+  // ---------- Abgabe ----------
+  function countOpen() {
+    let open = 0;
+    for (const part of (S.payload.content.parts || [])) for (const it of (part.items || [])) {
+      if (it.type === 'writing' && (S.payload.settings || {}).writing_mode === 'paper') continue;
+      const v = (S.answers || {})[it.id];
+      if (v === undefined || v === null || (typeof v === 'string' && !v.trim())) open++;
+    }
+    return open;
+  }
+
+  function confirmSubmit() {
+    const open = countOpen();
+    const ov = h('div', { class: 'overlay' }, h('div', { class: 'modal' },
+      h('h2', { text: 'Wirklich abgeben?' }),
+      open ? h('p', { class: 'msg warn', text: open + (open === 1 ? ' Aufgabe ist' : ' Aufgaben sind') + ' noch leer.' })
+           : h('p', { class: 'msg ok', text: 'Alle Aufgaben sind bearbeitet.' }),
+      h('p', { text: 'Nach der Abgabe kannst du nichts mehr ändern.' }),
+      h('div', { class: 'row' },
+        h('button', { class: 'secondary', onclick: () => ov.remove() }, 'Zurück'),
+        h('span', { class: 'spacer' }),
+        h('button', { onclick: () => { ov.remove(); S.submitting = true; save(); document.body.classList.add('locked'); showSubmitOverlay('Deine Antworten werden gesendet …'); submit(); } }, 'Endgültig abgeben'))));
+    document.body.append(ov);
+  }
+
+  function showSubmitOverlay(text) {
+    let ov = document.getElementById('subov');
+    if (!ov) {
+      ov = h('div', { class: 'overlay', id: 'subov' }, h('div', { class: 'modal center' },
+        h('h2', { text: 'Abgabe' }), h('p', { id: 'subtext' }), h('p', { class: 'small muted', text: 'Seite nicht schließen.' })));
+      document.body.append(ov);
+    }
+    document.getElementById('subtext').textContent = text;
+  }
+
+  async function submit() {
+    clearTimeout(retryTimer);
+    updateStatus();
+    showSubmitOverlay(document.getElementById('subtext') ? document.getElementById('subtext').textContent : 'Deine Antworten werden gesendet …');
+    const events = (S.pending || []).slice(0, 250);
+    try {
+      const r = await rpc('student_submit', { p_token: S.token, p_answers: S.answers || {}, p_rev: S.rev || 0, p_events: events, p_client_now: nowIso() });
+      if (r.error) return fatal(r.error);
+      if (r.submitted) markSubmitted(r.submitted_at);
+    } catch (e) {
+      lastSyncOk = false; updateStatus();
+      showSubmitOverlay('Noch nicht abgegeben – keine Verbindung. Wird automatisch erneut versucht …');
+      retryTimer = setTimeout(submit, 5000);
+    }
+  }
+
+  function markSubmitted(at) {
+    const title = S.payload ? S.payload.title : '', label = S.payload ? S.payload.label : '';
+    stopAll();
+    S = { submitted: true, submittedAt: at, title, label }; // Entwurf wird gelöscht
+    save();
+    renderSubmitted();
+  }
+
+  function renderSubmitted() {
+    document.body.classList.remove('locked', 'noselect');
+    document.querySelectorAll('.overlay').forEach(o => o.remove());
+    try { if (inFs()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) { }
+    screen(h('div', { class: 'card center' },
+      h('h1', { text: '✓ Abgabe bestätigt' }),
+      h('p', { text: (S.title || '') + (S.label ? ' · Nr. ' + S.label : '') }),
+      h('p', { text: 'Abgegeben um ' + (S.submittedAt ? fmtTime(S.submittedAt) : '') + ' Uhr.' }),
+      h('p', { class: 'muted', text: 'Du kannst die Seite jetzt schließen.' }),
+      h('div', { style: 'height:20px' }),
+      h('button', { class: 'secondary small', onclick: () => { S = {}; save(); renderCode(); } }, 'Neuen Code eingeben')));
+  }
+
+  function stopAll() {
+    clearInterval(heartbeat); clearInterval(ticker); clearInterval(waitPoll);
+    clearTimeout(syncTimer); clearTimeout(retryTimer);
+    heartbeat = ticker = waitPoll = syncTimer = retryTimer = null;
+    ui.status = ui.timer = null;
+  }
+
+  // ---------- Verlassen erkennen ----------
+  function examActive() { return S.phase === 'exam' && !!S.token && !S.submitted; }
+
+  function onHidden() {
+    if (!examActive() || away) return;
+    if (unloading) { if (!S.unloadAt) { S.unloadAt = Date.now(); save(); } return; }
+    away = true; awayStart = Date.now(); blurStart = 0;
+    const ev = pushEvent('leave');
+    // sofort (klein, ohne Antworten) melden, damit die Lehrkraft es live sieht
+    rpc('student_sync', { p_token: S.token, p_answers: null, p_rev: S.rev || 0, p_events: [ev], p_client_now: nowIso(), p_visible: false }, { keepalive: true })
+      .then(r => { if (r && !r.error) { ackEvents([ev]); S.leaves = r.leave_count; save(); } })
+      .catch(() => { });
+  }
+
+  function onVisible() {
+    if (!away) return;
+    away = false;
+    const ms = Date.now() - awayStart;
+    pushEvent('return', { ms });
+    if (examActive()) showLeaveWarning();
+    scheduleSync(0);
+  }
+
+  function showLeaveWarning() {
+    const pend = (S.pending || []).filter(e => e.type === 'leave').length;
+    const n = (S.leaves || 0) + pend;
+    const strict = ((S.payload && S.payload.settings) || {}).leave_mode === 'strict';
+    let extra = '';
+    if (n === 1) extra = strict ? 'Beim nächsten Mal wird deine Prüfung gesperrt.' : 'Bleib ab jetzt auf dieser Seite.';
+    else extra = strict ? 'Deine Prüfung wird gesperrt, bis deine Lehrkraft dich freigibt.' : 'Deine Lehrkraft wurde darauf hingewiesen.';
+    document.querySelectorAll('.overlay.leave').forEach(o => o.remove());
+    const ov = h('div', { class: 'overlay leave' }, h('div', { class: 'modal' },
+      h('h2', { text: 'Du hast die Prüfung verlassen (' + n + '. Mal)' }),
+      h('p', { text: 'Das wurde mit Uhrzeit gespeichert und deiner Lehrkraft angezeigt.' }),
+      h('p', { class: 'msg warn', text: extra }),
+      h('button', { class: 'big', onclick: () => { ov.remove(); if (fsSupported() && !inFs()) requestFs(); } }, 'Verstanden – weiter')));
+    document.body.append(ov);
+  }
+
+  function addListeners() {
+    if (listenersOn) return; listenersOn = true;
+    document.addEventListener('visibilitychange', () => { document.visibilityState === 'hidden' ? onHidden() : onVisible(); });
+    window.addEventListener('pagehide', onHidden);
+    window.addEventListener('pageshow', () => { if (document.visibilityState === 'visible') onVisible(); });
+
+    window.addEventListener('blur', () => { if (examActive() && !away) blurStart = Date.now(); });
+    window.addEventListener('focus', () => {
+      if (blurStart && !away && examActive()) {
+        const ms = Date.now() - blurStart;
+        if (ms > 1000) pushEvent('blur', { ms });
+      }
+      blurStart = 0;
+    });
+
+    const onFs = () => {
+      if (!examActive() || !ui.fsbar) return;
+      if (inFs()) ui.fsbar.classList.add('hidden');
+      else if (fsSupported()) { pushEvent('fullscreen_exit'); ui.fsbar.classList.remove('hidden'); }
+    };
+    document.addEventListener('fullscreenchange', onFs);
+    document.addEventListener('webkitfullscreenchange', onFs);
+
+    const block = (type) => (e) => {
+      if (!examActive()) return;
+      e.preventDefault();
+      pushEvent(type);
+      toast('Kopieren und Einfügen sind in der Prüfung gesperrt.');
+    };
+    document.addEventListener('paste', block('paste'), true);
+    document.addEventListener('drop', block('paste'), true);
+    document.addEventListener('copy', block('copy'), true);
+    document.addEventListener('cut', block('copy'), true);
+    document.addEventListener('contextmenu', e => { if (examActive()) e.preventDefault(); });
+
+    document.addEventListener('beforeinput', e => {
+      if (!examActive()) return;
+      const t = e.inputType || '';
+      if (t === 'insertFromPaste' || t === 'insertFromDrop' || t === 'insertFromYank' || t === 'insertFromPasteAsQuotation') {
+        e.preventDefault(); pushEvent('paste'); toast('Einfügen ist in der Prüfung gesperrt.'); return;
+      }
+      const now = Date.now();
+      if (now - lastBigInput < 5000) return;
+      if (t === 'insertReplacementText') { lastBigInput = now; pushEvent('big_input', { d: { art: 'Wort ersetzt (Autokorrektur/Vorschlag)' } }); }
+      else if (t === 'insertText' && e.data && e.data.length >= 12) { lastBigInput = now; pushEvent('big_input', { d: { art: 'viel Text auf einmal', zeichen: e.data.length } }); }
+    }, true);
+
+    window.addEventListener('beforeunload', e => {
+      if (!examActive()) return;
+      unloading = true; setTimeout(() => { unloading = false; }, 1500); // "Auf Seite bleiben" gewählt → zurücksetzen
+      e.preventDefault(); e.returnValue = '';
+    });
+    window.addEventListener('online', () => { if (examActive()) { pushEvent('online'); scheduleSync(0); } });
+    window.addEventListener('offline', () => { if (examActive()) { pushEvent('offline'); lastSyncOk = false; updateStatus(); } });
+  }
+
+  init();
+})();

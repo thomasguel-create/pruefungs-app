@@ -1,0 +1,43 @@
+# Format der Testdatei (JSON)
+
+Eine Prüfung ist eine JSON-Datei. Beispiel: `beispiel-ka.json`.
+
+## Kopf
+
+| Feld | Pflicht | Bedeutung |
+|---|---|---|
+| `title` | ja | Titel der Arbeit |
+| `class_label` | nein | Klasse, z. B. `BF1F` |
+| `duration_minutes` | nein | Bearbeitungszeit, Standard 45 |
+| `settings` | nein | `leave_mode`: `warn` (Standard) oder `strict` · `writing_mode`: `digital` oder `paper` · `aids`: erlaubte Hilfsmittel (Text) |
+| `parts` | ja | Liste der Teile |
+
+## Teil (`parts[]`)
+
+| Feld | Bedeutung |
+|---|---|
+| `id`, `title`, `instructions` | Kennung, Überschrift, Arbeitsanweisung |
+| `text` | optional: Lesetext, Zeilen mit `\n` getrennt |
+| `line_numbers` | optional `true`: Zeilennummern (jede 5. Zeile) |
+| `items` | Aufgaben |
+
+## Aufgaben (`items[]`)
+
+Jede Aufgabe braucht eine eindeutige `id` und `points` (Standard 1).
+
+**Lückentext** – `"type": "gap"`
+- `prompt`: Satz, die Lücke als `___` (mind. drei Unterstriche)
+- `solutions`: Liste aller richtigen Antworten
+- `case_sensitive`: optional `true`, sonst egal ob groß/klein
+- Automatisch toleriert: Leerzeichen, Satzzeichen am Ende, verschiedene Apostrophe (’ ')
+
+**Multiple Choice** – `"type": "mc"`
+- `prompt`, `options` (Liste), `solution`: Nummer der richtigen Option, **ab 0 gezählt** (a = 0, b = 1, c = 2)
+
+**True/False** – `"type": "tf"`
+- `prompt`, `solution`: `true` oder `false`
+
+**Writing** – `"type": "writing"`
+- `prompt`, optional `min_words`, `max_words`; wird von der Lehrkraft bewertet
+
+Die Lösungen werden beim Import vom Server abgetrennt und sind für Schüler nie sichtbar.

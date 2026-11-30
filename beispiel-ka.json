@@ -1,0 +1,47 @@
+{
+  "title": "Test Beispiel-KA",
+  "class_label": "BF1F",
+  "duration_minutes": 30,
+  "settings": { "leave_mode": "warn", "writing_mode": "digital", "aids": "keine" },
+  "parts": [
+    {
+      "id": "A",
+      "title": "A  Grammar – Simple past",
+      "instructions": "Put the verbs in brackets into the simple past.",
+      "items": [
+        { "id": "A1", "type": "gap", "prompt": "Last summer we ___ (go) to Spain.", "solutions": ["went"], "points": 1 },
+        { "id": "A2", "type": "gap", "prompt": "She ___ (not / like) the food.", "solutions": ["didn't like", "did not like"], "points": 1 },
+        { "id": "A3", "type": "gap", "prompt": "They ___ (buy) a new car.", "solutions": ["bought"], "points": 1 },
+        { "id": "A4", "type": "gap", "prompt": "We ___ (be) very tired after the trip.", "solutions": ["were"], "points": 1 }
+      ]
+    },
+    {
+      "id": "B",
+      "title": "B  Vocabulary",
+      "instructions": "Choose the correct word.",
+      "items": [
+        { "id": "B1", "type": "mc", "prompt": "I have to ___ for a job.", "options": ["apply", "apologise", "arrive"], "solution": 0, "points": 1 },
+        { "id": "B2", "type": "mc", "prompt": "My ___ is very friendly. He always helps me at work.", "options": ["customer", "colleague", "costume"], "solution": 1, "points": 1 }
+      ]
+    },
+    {
+      "id": "C",
+      "title": "C  Reading",
+      "instructions": "Read the text. Are the statements true or false?",
+      "line_numbers": true,
+      "text": "Mia is eighteen and lives in Mainz.\nShe started an apprenticeship as a\nretail saleswoman in August.\nShe works in a big shop in the city centre\nand likes talking to customers.\nHer working day starts at eight o'clock,\nbut on Saturdays she starts at nine.\nIn her free time she plays volleyball.",
+      "items": [
+        { "id": "C1", "type": "tf", "prompt": "Mia lives in Mainz.", "solution": true, "points": 1 },
+        { "id": "C2", "type": "tf", "prompt": "She works in a small shop outside the city.", "solution": false, "points": 1 },
+        { "id": "C3", "type": "tf", "prompt": "On Saturdays she starts work later.", "solution": true, "points": 1 }
+      ]
+    },
+    {
+      "id": "D",
+      "title": "D  Writing",
+      "items": [
+        { "id": "D1", "type": "writing", "prompt": "Write an e-mail to a friend about your first week at work (60–80 words).", "min_words": 60, "max_words": 80, "points": 10 }
+      ]
+    }
+  ]
+}

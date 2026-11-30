@@ -4,9 +4,10 @@
 (() => {
   'use strict';
   const PAGES = {
+    // wie die deutsche iPhone-Tastatur im Hochformat (Umlaute dort nur per langem Drücken – im Englischen nicht nötig)
     abc: [
-      ['q', 'w', 'e', 'r', 't', 'z', 'u', 'i', 'o', 'p', 'ü'],
-      ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'ö', 'ä'],
+      ['q', 'w', 'e', 'r', 't', 'z', 'u', 'i', 'o', 'p'],
+      ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
       ['#shift', 'y', 'x', 'c', 'v', 'b', 'n', 'm', '#back'],
       ['#123', '#space', '#enter']
     ],
@@ -89,6 +90,7 @@
       return;
     }
     renderedPage = page;
+    kb.dataset.page = page;
     const title = document.createElement('div');
     title.className = 'osk-title';
     title.textContent = 'Prüfungs-Tastatur';

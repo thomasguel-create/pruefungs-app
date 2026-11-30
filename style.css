@@ -107,30 +107,46 @@ body.student.locked .part input, body.student.locked .part textarea, body.studen
 body.student.noselect { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 body.student.noselect input, body.student.noselect textarea { -webkit-user-select: text; user-select: text; }
 
-/* ---------- Bildschirmtastatur (wie iPhone, deutsch) ---------- */
+/* ---------- Bildschirmtastatur ----------
+   Maße wie die deutsche iPhone-Tastatur im Hochformat (gemessen am Screenshot, iPhone 390 pt breit):
+   10 Tasten in Reihe 1, Tastenhöhe 42, Reihenabstand 54, Leertastenreihe 37 pt über dem
+   Sicherheitsbereich unten (dort liegt am iPhone die Emoji/Mikrofon-Reihe). Farben bewusst anders. */
 .osk {
+  --gap: 6px; --kw: calc((100vw - 14px - 9 * var(--gap)) / 10);
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
-  background: #2F5D46; padding: 0 3px calc(10px + env(safe-area-inset-bottom)) 3px;
+  background: #2F5D46; padding: 0 7px calc(37px + env(safe-area-inset-bottom)) 7px;
   -webkit-user-select: none; user-select: none; touch-action: none;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
 }
-.osk-row { display: flex; justify-content: center; gap: 6px; margin: 0 0 11px; padding: 0 2px; }
-.osk-row:last-child { margin-bottom: 0; }
-.osk-key {
-  flex: 1 1 0; max-width: 46px; height: 44px; border-radius: 5px; background: #fff; color: #000;
-  box-shadow: 0 1px 0 #898a8d; display: flex; align-items: center; justify-content: center;
-  font-size: 22px; line-height: 1; cursor: default;
-}
 .osk-title { color: #fff; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
   text-align: center; padding: 5px 0 6px; opacity: .9; }
+.osk-row { display: flex; justify-content: center; gap: var(--gap); margin: 0 0 12px; }
+.osk-row:last-child { margin-bottom: 0; }
+.osk-key {
+  position: relative; flex: 0 0 var(--kw); height: 42px; border-radius: 5px; color: #000;
+  box-shadow: 0 2px 0 rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center;
+  font-size: 23px; line-height: 1; cursor: default;
+}
 /* Farbige Reihen, damit klar ist: das ist nicht die iPhone-Tastatur */
 .osk-r0 .osk-key { background: #ffe3e0; }
 .osk-r1 .osk-key { background: #fff3c4; }
 .osk-r2 .osk-key { background: #dcf3dc; }
 .osk-r3 .osk-key { background: #dde9ff; }
-.osk-key { box-shadow: 0 2px 0 rgba(0,0,0,.35); }
-.osk-key { position: relative; }
 .osk-key.down { box-shadow: inset 0 0 0 100px rgba(0,0,0,.15); }
+.osk-r2 .osk-fn, .osk-r3 .osk-fn { background: #f4a259; color: #1c1c1c; font-size: 15px; font-weight: 600; }
+.osk-fn.down { filter: brightness(1.15); }
+/* Reihe 3: Umschalt- und Löschtaste außen, Buchstaben mittig (wie am iPhone) */
+.osk-r2 .osk-shift, .osk-r2 .osk-back, .osk-r2 .osk-sym, .osk-r2 .osk-123 { flex: 0 0 calc(var(--kw) * 1.3); font-size: 20px; }
+.osk-r2 .osk-shift, .osk-r2 .osk-sym, .osk-r2 .osk-123 { margin-right: auto; }
+.osk-r2 .osk-back { margin-left: auto; }
+.osk-r2 .osk-shift.on { background: #fff; }
+/* Reihe 4: 123 | Leertaste | Eingabe */
+.osk-r3 .osk-123, .osk-r3 .osk-abc, .osk-r3 .osk-enter { flex: 0 0 calc(var(--kw) * 2.75); font-size: 16px; }
+.osk-r3 .osk-space { flex: 1 1 auto; background: #dde9ff; color: #1c1c1c; font-size: 16px; font-weight: 400; }
+.osk-r3 .osk-space.track { color: transparent; background: #aebfe0; }
+/* 123- und #+=-Seite: Satzzeichen in Reihe 3 breiter, wie am iPhone */
+.osk[data-page="num"] .osk-r2 .osk-key:not(.osk-fn), .osk[data-page="sym"] .osk-r2 .osk-key:not(.osk-fn) { flex-basis: calc(var(--kw) * 1.4); }
+/* Vorschau über der gedrückten Taste */
 .osk-key.down[data-l]::after {
   content: attr(data-l); position: absolute; left: 50%; bottom: calc(100% + 4px); transform: translateX(-50%);
   min-width: 44px; height: 50px; padding: 0 6px; border-radius: 8px; background: #fff; color: #000;
@@ -138,17 +154,8 @@ body.student.noselect input, body.student.noselect textarea { -webkit-user-selec
   font-size: 30px; pointer-events: none; z-index: 2;
 }
 .osk-r0 .osk-key.down[data-l]::after { bottom: auto; top: -46px; height: 40px; font-size: 26px; }
-.osk-r2 .osk-fn, .osk-r3 .osk-fn { background: #f4a259; color: #1c1c1c; font-size: 15px; font-weight: 600; }
-.osk-fn.down { filter: brightness(1.15); }
-.osk-shift, .osk-back, .osk-sym, .osk-r2 .osk-123 { flex: 0 0 44px; max-width: none; font-size: 20px; }
-.osk-r2 .osk-shift { margin-right: 6px; } .osk-r2 .osk-back { margin-left: 6px; }
-.osk-r2 .osk-shift.on { background: #fff; }
-.osk-r3 .osk-123, .osk-r3 .osk-abc { flex: 0 0 88px; max-width: none; font-size: 16px; }
-.osk-r3 .osk-space { flex: 1 1 auto; max-width: none; background: #dde9ff; color: #1c1c1c; font-size: 16px; font-weight: 400; }
-.osk-r3 .osk-space.track { color: transparent; background: #aebfe0; }
-.osk-enter { flex: 0 0 88px; max-width: none; font-size: 16px; }
-body.osk-open .wrap { padding-bottom: 290px; }
-@media (min-width: 700px) { .osk-key { max-width: 64px; height: 52px; } }
+body.osk-open .wrap { padding-bottom: 320px; }
+@media (min-width: 700px) { .osk { --kw: min(64px, calc((100vw - 14px - 9 * var(--gap)) / 10)); } .osk-key { height: 52px; } }
 
 /* ---------- Lehreransicht ---------- */
 .topbar { background: #fff; border-bottom: 1px solid var(--line); padding: 10px 16px; display: flex; gap: 10px; align-items: center; }

@@ -110,7 +110,7 @@ body.student.noselect input, body.student.noselect textarea { -webkit-user-selec
 /* ---------- Bildschirmtastatur (wie iPhone, deutsch) ---------- */
 .osk {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
-  background: #d1d3d9; padding: 8px 3px calc(10px + env(safe-area-inset-bottom)) 3px;
+  background: #2F5D46; padding: 0 3px calc(10px + env(safe-area-inset-bottom)) 3px;
   -webkit-user-select: none; user-select: none; touch-action: none;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
 }
@@ -121,17 +121,25 @@ body.student.noselect input, body.student.noselect textarea { -webkit-user-selec
   box-shadow: 0 1px 0 #898a8d; display: flex; align-items: center; justify-content: center;
   font-size: 22px; line-height: 1; cursor: default;
 }
-.osk-key.down { background: #b8bcc4; }
-.osk-fn { background: #abb0ba; font-size: 15px; }
-.osk-fn.down { background: #fff; }
+.osk-title { color: #fff; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  text-align: center; padding: 5px 0 6px; opacity: .9; }
+/* Farbige Reihen, damit klar ist: das ist nicht die iPhone-Tastatur */
+.osk-r0 .osk-key { background: #ffe3e0; }
+.osk-r1 .osk-key { background: #fff3c4; }
+.osk-r2 .osk-key { background: #dcf3dc; }
+.osk-r3 .osk-key { background: #dde9ff; }
+.osk-key { box-shadow: 0 2px 0 rgba(0,0,0,.35); }
+.osk-key.down { filter: brightness(.82); }
+.osk-r2 .osk-fn, .osk-r3 .osk-fn { background: #f4a259; color: #1c1c1c; font-size: 15px; font-weight: 600; }
+.osk-fn.down { filter: brightness(1.15); }
 .osk-shift, .osk-back, .osk-sym, .osk-r2 .osk-123 { flex: 0 0 44px; max-width: none; font-size: 20px; }
 .osk-r2 .osk-shift { margin-right: 6px; } .osk-r2 .osk-back { margin-left: 6px; }
-.osk-shift.on { background: #fff; }
+.osk-r2 .osk-shift.on { background: #fff; }
 .osk-r3 .osk-123, .osk-r3 .osk-abc { flex: 0 0 88px; max-width: none; font-size: 16px; }
-.osk-space { flex: 1 1 auto; max-width: none; background: #fff; font-size: 16px; }
-.osk-space.track { color: transparent; background: #c5c8ce; }
+.osk-r3 .osk-space { flex: 1 1 auto; max-width: none; background: #dde9ff; color: #1c1c1c; font-size: 16px; font-weight: 400; }
+.osk-r3 .osk-space.track { color: transparent; background: #aebfe0; }
 .osk-enter { flex: 0 0 88px; max-width: none; font-size: 16px; }
-body.osk-open .wrap { padding-bottom: 260px; }
+body.osk-open .wrap { padding-bottom: 290px; }
 @media (min-width: 700px) { .osk-key { max-width: 64px; height: 52px; } }
 
 /* ---------- Lehreransicht ---------- */

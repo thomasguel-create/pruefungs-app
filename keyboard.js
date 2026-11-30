@@ -78,7 +78,10 @@
   }
   function render() {
     if (!kb) return;
-    kb.replaceChildren();
+    const title = document.createElement('div');
+    title.className = 'osk-title';
+    title.textContent = 'Prüfungs-Tastatur';
+    kb.replaceChildren(title);
     PAGES[page].forEach((row, ri) => {
       const r = document.createElement('div');
       r.className = 'osk-row osk-r' + ri;

@@ -249,9 +249,20 @@
         },
         {
           "id": "D5",
+          "type": "mc",
+          "prompt": "Würdest du das Angebot nutzen, Tests digital am Handy zu schreiben statt auf Papier?",
+          "options": [
+            "Ja",
+            "Nein"
+          ],
+          "solution": 0,
+          "points": 0
+        },
+        {
+          "id": "D6",
           "type": "writing",
           "points": 0,
-          "prompt": "Würdest du Tests und Prüfungen lieber am Handy oder lieber am Tablet/Laptop schreiben? Begründe kurz, warum."
+          "prompt": "Begründe deine Antwort: Warum ja oder warum nein?"
         }
       ]
     }

@@ -383,7 +383,7 @@
         wrap.append(h('div', { class: 'lineq' }, h('span', { text: 'Line(s): ' }), li));
       }
     } else if (it.type === 'writing') {
-      wrap.append(h('div', null, num, it.prompt || '', pts));
+      wrap.append(h('div', { style: 'white-space:pre-line' }, num, it.prompt || '', pts));
       if (st.writing_mode === 'paper') {
         wrap.append(h('p', { class: 'paper-note', text: 'Diesen Teil schreibst du auf Papier.' }));
       } else {

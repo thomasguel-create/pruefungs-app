@@ -247,7 +247,7 @@
           "id": "E2",
           "type": "writing",
           "points": 0,
-          "prompt": "Schummler: Was genau hast du versucht? Was hat funktioniert, was nicht? Wurdest du erwischt, und wenn ja, wobei? – Fair-Spieler: Hat dich die App oder Herr Gül fälschlich verdächtigt? Was hat dich beim Schreiben gestört?"
+          "prompt": "Schummler: Was genau hast du versucht? Was hat funktioniert, was nicht? Wurdest du erwischt, und wenn ja, wobei?\n\nFair-Spieler: Hat dich die App oder Herr Gül fälschlich verdächtigt? Was hat dich beim Schreiben gestört?"
         },
         {
           "id": "E3",

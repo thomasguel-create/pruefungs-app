@@ -246,6 +246,12 @@
           "type": "writing",
           "points": 0,
           "prompt": "Ist eine digitale Klassenarbeit fairer oder unfairer als eine auf Papier? Denk dabei auch an Mitschüler mit altem oder ohne Handy, an Technikprobleme und an deine Daten."
+        },
+        {
+          "id": "D5",
+          "type": "writing",
+          "points": 0,
+          "prompt": "Würdest du Tests und Prüfungen lieber am Handy oder lieber am Tablet/Laptop schreiben? Begründe kurz, warum."
         }
       ]
     }

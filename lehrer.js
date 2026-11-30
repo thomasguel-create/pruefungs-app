@@ -336,7 +336,8 @@
           h('span', { class: 'spacer' }),
           h('button', { class: 'small', onclick: pasteNames }, 'Namensliste einfügen'),
           h('button', { class: 'secondary small', disabled: !attempts.length, onclick: openBeamer }, 'Codes am Beamer zeigen'),
-          h('button', { class: 'secondary small', disabled: !attempts.length, onclick: printCodes }, 'Codezettel drucken')));
+          h('button', { class: 'secondary small', disabled: !attempts.length, onclick: printCodes }, 'Codezettel drucken'),
+          h('button', { class: 'secondary small', onclick: () => window.open(STUDENT_URL + 'rollen.html?n=' + (attempts.length || 24), '_blank') }, 'Rollenkarten drucken')));
     }
 
     renderTiles();

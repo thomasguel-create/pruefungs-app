@@ -54,6 +54,8 @@
       sheet.appendChild(d);
     }
   }
+  const qn = parseInt(new URLSearchParams(location.search).get('n'), 10);
+  if (qn > 1) document.getElementById('n').value = qn;
   document.getElementById('n').addEventListener('input', build);
   build();
 </script>

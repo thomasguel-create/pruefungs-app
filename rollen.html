@@ -10,17 +10,17 @@
   .bar { font-family: -apple-system, Helvetica, Arial, sans-serif; padding: 16px; background: #fff; border-bottom: 1px solid #ddd; }
   .bar input { width: 60px; font: inherit; padding: 4px; }
   .bar button { font: inherit; background: #2F5D46; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; }
-  .sheet { display: grid; grid-template-columns: 1fr 1fr; gap: 0; max-width: 190mm; margin: 12px auto; background: #fff; }
-  .card { border: 1px dashed #999; padding: 6mm 7mm 4mm; height: 89mm; box-sizing: border-box; page-break-inside: avoid;
+  .sheet { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0; max-width: 190mm; margin: 12px auto; background: #fff; }
+  .card { border: 1px dashed #999; padding: 4mm 4.5mm 3mm; height: 68mm; box-sizing: border-box; page-break-inside: avoid;
           display: flex; flex-direction: column; overflow: hidden; }
-  .card .stripe { flex: none; height: 3mm; margin: 0 0 3mm; border-radius: 2px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .card .stripe { flex: none; height: 2.5mm; margin: 0 0 2mm; border-radius: 2px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .cheat .stripe { background: #9b2c2c; } .fair .stripe { background: #2F5D46; }
-  .role { font-size: 19pt; font-weight: 700; letter-spacing: .05em; margin: 0 0 2mm; }
+  .role { font-size: 15pt; font-weight: 700; letter-spacing: .05em; margin: 0 0 2mm; }
   .cheat .role { color: #9b2c2c; } .fair .role { color: #2F5D46; }
-  .card p { margin: 0 0 2mm; font-size: 10.5pt; line-height: 1.28; }
+  .card p { margin: 0 0 1.5mm; font-size: 8.8pt; line-height: 1.22; }
   .log { font-size: 10.5pt; }
-  .limits { border: 1px solid #ccc; background: #f3f3f1; padding: 1.5mm 3mm; font-size: 10pt; }
-  .foot { font-size: 8.5pt; color: #777; margin-top: auto; }
+  .limits { border: 1px solid #ccc; background: #f3f3f1; padding: 1mm 2mm; font-size: 8.5pt !important; }
+  .foot { font-size: 7.5pt !important; color: #777; margin-top: auto; }
   @media print {
     body { background: #fff; }
     .bar { display: none; }
@@ -40,9 +40,9 @@
 <script>
   // etwa 2/3 Schummler, 1/3 Fair-Spieler
   const CHEAT = `<div class="stripe"></div><div class="role">SCHUMMLER</div>
-    <p>Versuch, an Hilfe zu kommen, ohne dass Herr Gül es merkt: andere Apps, KI, Übersetzer, zweites Handy, Kontrollzentrum, Screenshot … Sei kreativ!</p>
-    <p class="log">Schreib auf deinem Extrablatt jeden Versuch auf: <b>Uhrzeit · Was habe ich gemacht? · Hat Herr Gül es gemerkt? (ja / nein)</b></p>
-    <p class="limits"><b>Grenzen:</b> keine fremden Codes benutzen, nicht bei Nachbarn abschauen – es geht um Tricks mit dem Gerät.</p>
+    <p>Versuch, Hilfe zu bekommen, ohne dass Herr Gül es merkt: andere Apps, KI, Übersetzer, zweites Handy, Screenshot … Sei kreativ!</p>
+    <p class="log">Extrablatt: <b>Uhrzeit · Was gemacht? · Gemerkt? (ja / nein)</b></p>
+    <p class="limits"><b>Grenzen:</b> keine fremden Codes, nicht abschauen – nur Tricks mit dem Gerät.</p>
     <p class="foot">Beta-Test Prüfungs-App · Karte nicht zeigen</p>`;
   const FAIR = `<div class="stripe"></div><div class="role">FAIR-SPIELER</div>
     <p>Schreib den Test ehrlich, so gut du kannst.</p>
@@ -52,7 +52,7 @@
   function build() {
     const n = Math.max(2, Math.min(40, parseInt(document.getElementById('n').value, 10) || 24));
     const cheat = Math.ceil(n * 2 / 3), fair = n - cheat;
-    document.getElementById('info').textContent = cheat + ' Schummler, ' + fair + ' Fair-Spieler (' + Math.ceil(n / 6) + ' Seiten)';
+    document.getElementById('info').textContent = cheat + ' Schummler, ' + fair + ' Fair-Spieler (' + Math.ceil(n / 12) + ' Seiten)';
     const sheet = document.getElementById('sheet');
     sheet.innerHTML = '';
     for (let i = 0; i < n; i++) {

@@ -538,29 +538,72 @@
   // ---------- Verlassen erkennen ----------
   function examActive() { return S.phase === 'exam' && !!S.token && !S.submitted; }
 
-  function onHidden() {
-    if (!examActive() || away) return;
-    if (unloading) { if (!S.unloadAt) { S.unloadAt = Date.now(); save(); } return; }
-    away = true; awayStart = Date.now(); blurStart = 0;
-    const ev = pushEvent('leave');
+  // Verlassen beginnt: Seite im Hintergrund (App-/Tab-Wechsel) oder Fokus mind. 2 s weg
+  // (Kontrollzentrum, Mitteilungen, anderes Fenster am Laptop)
+  const BLUR_LIMIT = 2000, SHORT_LIMIT = 600;
+  let blurTimer = null, awayKind = null;
+  const BLUR_ART = 'Fokus weg (Kontrollzentrum, Mitteilungen oder anderes Fenster)';
+
+  function startAway(kind, startTs, detail) {
+    away = true; awayStart = startTs; awayKind = kind; blurStart = 0;
+    const ev = pushEvent('leave', detail ? { d: detail } : null);
+    ev.t = new Date(startTs).toISOString(); save();
     // sofort (klein, ohne Antworten) melden, damit die Lehrkraft es live sieht
     rpc('student_sync', { p_token: S.token, p_answers: null, p_rev: S.rev || 0, p_events: [ev], p_client_now: nowIso(), p_visible: false }, { keepalive: true })
       .then(r => { if (r && !r.error) { ackEvents([ev]); S.leaves = r.leave_count; save(); } })
       .catch(() => { });
   }
 
-  function onVisible() {
+  function endAway() {
     if (!away) return;
-    away = false;
+    away = false; awayKind = null; blurStart = 0;
     const ms = Date.now() - awayStart;
-    pushEvent('return', { ms });
-    if (examActive()) showLeaveWarning();
+    if (ms < SHORT_LIMIT) {
+      pushEvent('return', { ms, d: { kurz: true } }); // sehr kurz (z. B. Bildschirm-Flackern) → zählt nicht
+    } else {
+      pushEvent('return', { ms });
+      if (examActive()) showLeaveWarning();
+    }
     scheduleSync(0);
   }
 
+  function onHidden() {
+    if (!examActive()) return;
+    if (unloading) { if (!S.unloadAt) { S.unloadAt = Date.now(); save(); } return; }
+    clearTimeout(blurTimer);
+    if (away) return; // schon unterwegs (z. B. erst Kontrollzentrum, dann App-Wechsel)
+    startAway('hidden', Date.now());
+  }
+
+  function onVisible() {
+    if (document.hasFocus && !document.hasFocus() && awayKind === 'blur') return; // Fokus noch weg
+    endAway();
+  }
+
+  function onBlur() {
+    if (!examActive() || away) return;
+    blurStart = Date.now();
+    clearTimeout(blurTimer);
+    blurTimer = setTimeout(() => {
+      if (blurStart && !away && examActive() && !(document.hasFocus && document.hasFocus())) startAway('blur', blurStart, { art: BLUR_ART });
+    }, BLUR_LIMIT);
+  }
+
+  function onFocus() {
+    clearTimeout(blurTimer);
+    if (away && document.visibilityState === 'visible') { endAway(); return; }
+    if (blurStart && !away && examActive()) {
+      const ms = Date.now() - blurStart;
+      if (ms >= BLUR_LIMIT) { startAway('blur', blurStart, { art: BLUR_ART }); endAway(); return; } // Timer war eingefroren
+      if (ms > 1000) pushEvent('blur', { ms });
+    }
+    blurStart = 0;
+  }
+
   function showLeaveWarning() {
-    const pend = (S.pending || []).filter(e => e.type === 'leave').length;
-    const n = (S.leaves || 0) + pend;
+    const pend = (S.pending || []).filter(e => e.type === 'leave').length
+               - (S.pending || []).filter(e => e.type === 'return' && e.d && e.d.kurz).length;
+    const n = Math.max(1, (S.leaves || 0) + pend);
     const strict = ((S.payload && S.payload.settings) || {}).leave_mode === 'strict';
     let extra = '';
     if (n === 1) extra = strict ? 'Beim nächsten Mal wird deine Prüfung gesperrt.' : 'Bleib ab jetzt auf dieser Seite.';
@@ -580,14 +623,8 @@
     window.addEventListener('pagehide', onHidden);
     window.addEventListener('pageshow', () => { if (document.visibilityState === 'visible') onVisible(); });
 
-    window.addEventListener('blur', () => { if (examActive() && !away) blurStart = Date.now(); });
-    window.addEventListener('focus', () => {
-      if (blurStart && !away && examActive()) {
-        const ms = Date.now() - blurStart;
-        if (ms > 1000) pushEvent('blur', { ms });
-      }
-      blurStart = 0;
-    });
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
 
     const onFs = () => {
       if (!examActive() || !ui.fsbar) return;

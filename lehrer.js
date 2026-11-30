@@ -329,7 +329,7 @@
     if (a.status === 'new') return { t: 'nicht angemeldet', c: 'muted' };
     if (cur.status === 'closed') return { t: 'Abgabe ausstehend', c: 'warn' };
     if (a.status === 'paused') return { t: 'pausiert', c: 'bad' };
-    if (a.visibility === 'hidden' && a.hidden_since) return { t: 'im Hintergrund seit ' + ago(a.hidden_since), c: 'bad' };
+    if (a.visibility === 'hidden' && a.hidden_since) return { t: 'nicht auf der Seite seit ' + ago(a.hidden_since), c: 'bad' };
     const stale = a.last_seen && Date.now() - Date.parse(a.last_seen) > 30000;
     if (stale) return { t: 'Verbindung unklar (letzte Meldung vor ' + ago(a.last_seen) + ')', c: 'warn' };
     if (a.status === 'joined') return { t: 'angemeldet, wartet', c: 'muted' };
@@ -346,7 +346,8 @@
     await refreshExam(); renderLive();
   }
   async function togglePause(a) {
-    const { error } = await sb.from('attempts').update({ status: a.status === 'paused' ? 'active' : 'paused' }).eq('id', a.id);
+    const pausing = a.status !== 'paused';
+    const { error } = await sb.from('attempts').update({ status: pausing ? 'paused' : 'active', paused_by: pausing ? 'teacher' : null }).eq('id', a.id);
     if (error) return alert('Fehler: ' + error.message);
     await loadAttempts(); renderLive();
   }
@@ -381,8 +382,11 @@
     if (a.started_at) rows.push(['Prüfung begonnen', fmtT(a.started_at), '', '']);
     for (const e of data) {
       const t = e.client_time || e.server_time;
-      const extra = e.detail ? Object.values(e.detail).join(', ') : '';
-      rows.push([EV[e.type] || e.type, fmtT(t), e.duration_ms != null ? Math.round(e.duration_ms / 1000) + ' s' : '', extra]);
+      const d = e.detail || {};
+      const label = e.type === 'return' && d.kurz ? 'zurückgekehrt (sehr kurz, nicht gezählt)' : (EV[e.type] || e.type);
+      const extra = Object.entries(d).filter(([k]) => k !== 'kurz').map(([, v]) => v).join(', ');
+      const dur = e.duration_ms == null ? '' : e.duration_ms < 1000 ? (e.duration_ms / 1000).toFixed(1).replace('.', ',') + ' s' : Math.round(e.duration_ms / 1000) + ' s';
+      rows.push([label, fmtT(t), dur, extra]);
     }
     if (a.submitted_at) rows.push(['abgegeben', fmtT(a.submitted_at), '', a.late ? 'nach Zeitende (Gerätezeit ' + fmtT(a.late_client_time) + ')' : '']);
     modal('Protokoll Nr. ' + a.label,

@@ -202,11 +202,25 @@
     },
     {
       "id": "D",
-      "title": "D  Reflexion (auf Deutsch)",
+      "title": "D  Writing",
+      "instructions": "Write at least 40 words in English. Use the test keyboard. There are no points for this part, but it helps us test the app.",
+      "items": [
+        {
+          "id": "D1",
+          "type": "writing",
+          "points": 0,
+          "min_words": 40,
+          "prompt": "Should students be allowed to use their phones in exams? Write at least 40 words and give two reasons."
+        }
+      ]
+    },
+    {
+      "id": "E",
+      "title": "E  Reflexion (auf Deutsch)",
       "instructions": "Beantworte die Fragen ehrlich und ausführlich. Hier gibt es keine Punkte, aber deine Antworten helfen, die App zu verbessern. Umlaute: a, o, u oder s gedrückt halten (ä, ö, ü, ß).",
       "items": [
         {
-          "id": "D0",
+          "id": "E0",
           "type": "mc",
           "prompt": "Auf welchem Gerät schreibst du den Test?",
           "options": [
@@ -219,7 +233,7 @@
           "points": 0
         },
         {
-          "id": "D1",
+          "id": "E1",
           "type": "mc",
           "prompt": "Welche Rolle hattest du?",
           "options": [
@@ -230,25 +244,25 @@
           "points": 0
         },
         {
-          "id": "D2",
+          "id": "E2",
           "type": "writing",
           "points": 0,
           "prompt": "Schummler: Was genau hast du versucht? Was hat funktioniert, was nicht? Wurdest du erwischt, und wenn ja, wobei? – Fair-Spieler: Hat dich die App oder Herr Gül fälschlich verdächtigt? Was hat dich beim Schreiben gestört?"
         },
         {
-          "id": "D3",
+          "id": "E3",
           "type": "writing",
           "points": 0,
           "prompt": "Wie war das Schreiben mit der Prüfungs-Tastatur im Vergleich zu Papier? Was müsste besser werden?"
         },
         {
-          "id": "D4",
+          "id": "E4",
           "type": "writing",
           "points": 0,
           "prompt": "Ist eine digitale Klassenarbeit fairer oder unfairer als eine auf Papier?"
         },
         {
-          "id": "D5",
+          "id": "E5",
           "type": "mc",
           "prompt": "Würdest du das Angebot nutzen, Tests digital am Handy zu schreiben statt auf Papier?",
           "options": [
@@ -259,7 +273,7 @@
           "points": 0
         },
         {
-          "id": "D6",
+          "id": "E6",
           "type": "writing",
           "points": 0,
           "prompt": "Begründe deine Antwort: Warum ja oder warum nein?"

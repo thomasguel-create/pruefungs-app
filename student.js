@@ -678,7 +678,7 @@
     const onFs = () => {
       if (!examActive() || !ui.fsbar) return;
       if (inFs()) ui.fsbar.classList.add('hidden');
-      else if (fsSupported()) { pushEvent('fullscreen_exit'); ui.fsbar.classList.remove('hidden'); }
+      else if (fsSupported()) { pushEvent('fullscreen_exit'); scheduleSync(0); ui.fsbar.classList.remove('hidden'); }
     };
     document.addEventListener('fullscreenchange', onFs);
     document.addEventListener('webkitfullscreenchange', onFs);
@@ -711,6 +711,23 @@
       if (!examActive()) return;
       unloading = true; setTimeout(() => { unloading = false; }, 1500); // "Auf Seite bleiben" gewählt → zurücksetzen
       e.preventDefault(); e.returnValue = '';
+    });
+    // Fenster deutlich verkleinert (Split View, Slide Over, Fenster nebeneinander) – wird protokolliert, zählt nicht als Verlassen
+    const dims = () => { const w = window.innerWidth, h = window.innerHeight; return [Math.max(w, h), Math.min(w, h), w, h]; };
+    let base = dims(), shrunk = false, rzT = null;
+    window.addEventListener('resize', () => {
+      clearTimeout(rzT);
+      rzT = setTimeout(() => {
+        if (!examActive()) return;
+        const d = dims();
+        if (d[0] >= base[0] && d[1] >= base[1]) { base = d; shrunk = false; return; }   // größer geworden: neue Basis
+        const small = d[0] < base[0] * 0.8 || d[1] < base[1] * 0.75;
+        if (small && !shrunk) {
+          shrunk = true;
+          pushEvent('resize', { d: { von: base[2] + '×' + base[3], auf: d[2] + '×' + d[3] } });
+          scheduleSync(0);
+        } else if (!small && d[0] >= base[0] * 0.95 && d[1] >= base[1] * 0.9) shrunk = false;
+      }, 800);
     });
     window.addEventListener('online', () => { if (examActive()) { pushEvent('online'); scheduleSync(0); } });
     window.addEventListener('offline', () => { if (examActive()) { pushEvent('offline'); lastSyncOk = false; updateStatus(); } });

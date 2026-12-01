@@ -207,6 +207,9 @@
     const { data, error } = await sb.from('exams').select('*').eq('id', cur.id).single();
     online = !error; if (data) cur = data;
   }
+  // Auffälligkeiten, die nicht als Verlassen zählen, aber auf der Kachel sichtbar sein sollen
+  const SUSP = ['fullscreen_exit', 'resize', 'paste', 'copy', 'big_input'];
+  let susp = {}; const prevSusp = {};
   async function loadAttempts() {
     const { data, error } = await sb.from('attempts').select('*').eq('exam_id', cur.id).order('label');
     online = !error;
@@ -215,7 +218,10 @@
     if (ids.length) {
       const o = await sb.from('orphan_drafts').select('*').in('attempt_id', ids).order('received_at');
       orphans = o.data || [];
-    } else orphans = [];
+      const ev = await sb.from('events').select('attempt_id,type').in('attempt_id', ids).in('type', SUSP);
+      susp = {};
+      for (const e of (ev.data || [])) (susp[e.attempt_id] = susp[e.attempt_id] || []).push(e.type);
+    } else { orphans = []; susp = {}; }
   }
 
   const el = {};
@@ -382,6 +388,8 @@
     if (stale) return { c: 'amber', t: 'Verbindung unklar (' + ago(a.last_seen) + ')' };
     if (a.status === 'joined') return { c: 'gray', t: 'wartet auf Start' };
     if (a.leave_count > 0) return { c: 'amber', t: 'schreibt (war weg)' };
+    const sl = susp[a.id] || [];
+    if (sl.length) return { c: 'amber', t: 'schreibt (' + (EV[sl[sl.length - 1]] || 'auffällig') + ')' };
     return { c: 'green', t: 'schreibt' };
   }
 
@@ -409,6 +417,9 @@
       if (prevLeave[a.id] != null && a.leave_count > prevLeave[a.id]) { flashUntil[a.id] = Date.now() + 8000; beep(); }
       else if (hidden && prevHidden[a.id] === false) beep();
       prevLeave[a.id] = a.leave_count; prevHidden[a.id] = hidden;
+      const sn = (susp[a.id] || []).length;
+      if (prevSusp[a.id] != null && sn > prevSusp[a.id]) { flashUntil[a.id] = Date.now() + 8000; beep(); }
+      prevSusp[a.id] = sn;
     }
     const { cols, pos, cells } = seats();
     const byCell = {};
@@ -435,6 +446,7 @@
         const orph = orphans.some(o => o.attempt_id === a.id);
         const tile = h('div', { class: 'tile ' + st.c + (flash ? ' flash' : ''), draggable: editSeats ? 'true' : null },
           a.leave_count ? h('span', { class: 'badge', text: a.leave_count }) : null,
+          (susp[a.id] || []).length ? h('span', { class: 'sbadge', title: [...new Set(susp[a.id])].map(t => EV[t] || t).join(', '), text: '⚠ ' + susp[a.id].length }) : null,
           h('div', { class: 'tnr', text: 'Nr. ' + a.label + (orph ? ' · ⚠' : '') + (a.late ? ' · spät' : '') }),
           h('div', { class: 'tname', text: nameOf(a) || '—' }),
           h('div', { class: 'tst', text: st.t + (a.extra_minutes ? ' · +' + a.extra_minutes + ' Min.' : '') }));
@@ -464,7 +476,7 @@
         h('button', { class: (editSeats ? '' : 'secondary ') + 'small', onclick: () => { editSeats = !editSeats; renderTiles(); } }, editSeats ? 'Sitzplan fertig' : 'Sitzplan anordnen')),
       editSeats ? h('div', { class: 'row small muted', style: 'margin:6px 0' }, 'Kacheln mit der Maus auf einen anderen Platz ziehen. Spalten: ', colsIn) : null,
       attempts.length ? grid : h('p', { class: 'muted', text: 'Noch keine Codes erzeugt.' }),
-      h('p', { class: 'small muted', text: 'Rot blinkend: gerade nicht auf der Seite · Orange: war schon weg · Grün: schreibt · Blau: abgegeben · Zahl oben rechts: wie oft verlassen. Namen und Sitzplan bleiben nur in diesem Browser.' }));
+      h('p', { class: 'small muted', text: 'Rot blinkend: gerade nicht auf der Seite · Orange: war schon weg · Grün: schreibt · Blau: abgegeben · Zahl oben rechts: wie oft verlassen · ⚠ unten rechts: Auffälligkeit (Fenster verkleinert, Vollbild verlassen, Einfügen …; zählt nicht als Verlassen). Namen und Sitzplan bleiben nur in diesem Browser.' }));
   }
 
   // ----- Namensliste: Codes automatisch erzeugen und zuweisen -----
@@ -625,7 +637,7 @@
     leave: 'Seite verlassen', return: 'zurückgekehrt', blur: 'kurz Fokus weg (nicht gezählt)', paste: 'Einfügen versucht',
     copy: 'Kopieren versucht', fullscreen_exit: 'Vollbild verlassen', big_input: 'auffällige Eingabe',
     offline: 'Verbindung weg', online: 'Verbindung wieder da', device_switch: 'Gerätewechsel durch Lehrkraft',
-    reload: 'Seite neu geladen (kurz, nicht gezählt)'
+    reload: 'Seite neu geladen (kurz, nicht gezählt)', resize: 'Fenster verkleinert'
   };
   async function showLog(a) {
     const { data, error } = await sb.from('events').select('*').eq('attempt_id', a.id).order('server_time');

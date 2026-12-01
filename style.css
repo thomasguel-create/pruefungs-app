@@ -192,6 +192,7 @@ td textarea { min-width: 180px; font-size: .85rem; padding: 4px; }
 .tile .tnr { font-size: .75rem; opacity: .8; }
 .tile .tname { font-weight: 700; font-size: 1.05rem; margin: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile .tst { font-size: .8rem; }
+.tile .sbadge { position: absolute; bottom: 6px; right: 8px; font-weight: 700; font-size: .75rem; border-radius: 99px; padding: 1px 7px; background: #fff; color: #854f0b; border: 1px solid #ef9f27; }
 .tile .badge { position: absolute; top: 6px; right: 8px; font-weight: 700; font-size: .8rem; border-radius: 99px; padding: 1px 8px; }
 .tile.green { background: #eaf3de; border-color: #97c459; color: #27500a; }
 .tile.gray { background: #f1f1ef; color: #6b6b6b; }

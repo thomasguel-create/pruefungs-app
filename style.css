@@ -244,3 +244,12 @@ td textarea { min-width: 180px; font-size: .85rem; padding: 4px; }
 /* Buchstabenseite: Platz für ' und . neben der Leertaste */
 .osk[data-page="abc"] .osk-r3 .osk-123, .osk[data-page="abc"] .osk-r3 .osk-enter { flex-basis: calc(var(--kw) * 2.1); }
 .brandline { font-weight: 700; color: var(--accent); font-size: .9rem; letter-spacing: .02em; margin-bottom: 2px; }
+
+/* Sichtschutz über den Aufgaben */
+.shield { position: fixed; inset: 0; z-index: 70; background: #2F5D46; color: #fff; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; }
+.shield.hidden { display: none; }
+.shield-box { max-width: 460px; }
+.shield-icon { font-size: 54px; margin-bottom: 8px; }
+.shield h2 { margin: 0 0 10px; font-size: 1.5rem; }
+.shield p { margin: 0; font-size: 1.05rem; line-height: 1.4; opacity: .95; }
+body.shielded .wrap, body.shielded .osk { visibility: hidden; }

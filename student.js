@@ -680,11 +680,32 @@
   }
 
   function onVisible() {
+    if (!document.hasFocus || document.hasFocus()) { shieldBlur = false; updateShield(); }
     if (document.hasFocus && !document.hasFocus() && awayKind === 'blur') return; // Fokus noch weg
     endAway();
   }
 
+  // ---------- Sichtschutz: Aufgaben sofort verdecken, wenn die Prüfung nicht voll im Vordergrund ist ----------
+  let shieldEl = null, shieldSmall = false, shieldBlur = false;
+  function updateShield() {
+    const on = examActive() && (shieldSmall || shieldBlur);
+    document.body.classList.toggle('shielded', on);
+    if (!on) { if (shieldEl) shieldEl.classList.add('hidden'); return; }
+    if (!shieldEl) {
+      shieldEl = h('div', { class: 'shield hidden' }, h('div', { class: 'shield-box' },
+        h('div', { class: 'shield-icon', text: '🦅' }), h('h2'), h('p')));
+      shieldEl.addEventListener('pointerdown', () => { try { window.focus(); } catch (e) { } });
+      document.body.append(shieldEl);
+    }
+    shieldEl.querySelector('h2').textContent = shieldSmall ? 'Splitscreen erkannt' : 'Die Prüfung ist nicht mehr im Vordergrund';
+    shieldEl.querySelector('p').textContent = shieldSmall
+      ? 'Zieh die Prüfung wieder auf volle Bildschirmgröße und schließ das andere Fenster. Deine Lehrkraft wurde informiert.'
+      : 'Tippe hier, um weiterzuschreiben. Wenn du die Prüfung verlässt, wird deine Lehrkraft informiert.';
+    shieldEl.classList.remove('hidden');
+  }
+
   function onBlur() {
+    shieldBlur = true; updateShield();
     if (!examActive() || away) return;
     blurStart = Date.now();
     clearTimeout(blurTimer);
@@ -694,6 +715,7 @@
   }
 
   function onFocus() {
+    shieldBlur = false; updateShield();
     clearTimeout(blurTimer);
     if (away && document.visibilityState === 'visible') { endAway(); return; }
     if (blurStart && !away && examActive()) {
@@ -771,14 +793,21 @@
     // Fenster deutlich verkleinert (Split View, Slide Over, Fenster nebeneinander) – wird protokolliert, zählt nicht als Verlassen
     const dims = () => { const w = window.innerWidth, h = window.innerHeight; return [Math.max(w, h), Math.min(w, h), w, h]; };
     let base = dims(), shrunk = false, rzT = null;
+    const touchDev = (navigator.maxTouchPoints || 0) > 0;
+    const scrMax = Math.max(window.screen.width || 0, window.screen.height || 0);
+    const isSmall = d => d[0] < base[0] * 0.8 || d[1] < base[1] * 0.6 || (touchDev && scrMax > 0 && d[0] < scrMax * 0.7);
+    if (isSmall(base) && touchDev) { shieldSmall = true; updateShield(); pushEvent('resize', { d: { von: window.screen.width + '×' + window.screen.height + ' (Bildschirm)', auf: base[2] + '×' + base[3] } }); }
     window.addEventListener('resize', () => {
+      const d0 = dims();
+      shieldSmall = isSmall(d0) && !(d0[0] >= base[0] && d0[1] >= base[1] && !(touchDev && d0[0] < scrMax * 0.7));
+      updateShield();
       clearTimeout(rzT);
       rzT = setTimeout(() => {
         if (!examActive()) return;
         const d = dims();
         if (d[0] >= base[0] && d[1] >= base[1]) { base = d; shrunk = false; return; }   // größer geworden: neue Basis
         // Splitscreen macht das Fenster schmaler; nur niedriger (Adressleiste, Symbolleiste) zählt erst ab 40 %
-        const small = d[0] < base[0] * 0.8 || d[1] < base[1] * 0.6;
+        const small = isSmall(d);
         if (small && !shrunk) {
           shrunk = true;
           pushEvent('resize', { d: { von: base[2] + '×' + base[3], auf: d[2] + '×' + d[3] } });

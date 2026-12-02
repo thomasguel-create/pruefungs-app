@@ -122,8 +122,10 @@ body.student.noselect input, body.student.noselect textarea { -webkit-user-selec
   -webkit-user-select: none; user-select: none; touch-action: none;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
 }
-.osk-title { color: #fff; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
-  text-align: center; padding: 5px 0 6px; opacity: .9; }
+.osk-title { position: relative; color: #fff; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  text-align: center; padding: 7px 0 8px; opacity: .95; }
+.osk-hide { position: absolute; right: 4px; top: 2px; padding: 5px 12px; border-radius: 99px; background: rgba(255,255,255,.18);
+  text-transform: none; letter-spacing: 0; font-size: 13px; }
 .osk-row { display: flex; justify-content: center; gap: var(--gap); margin: 0 0 12px; }
 .osk-row:last-child { margin-bottom: 0; }
 .osk-key {
@@ -158,8 +160,14 @@ body.student.noselect input, body.student.noselect textarea { -webkit-user-selec
   font-size: 30px; pointer-events: none; z-index: 2;
 }
 .osk-r0 .osk-key.down[data-l]::after { bottom: auto; top: -46px; height: 40px; font-size: 26px; }
-body.osk-open .wrap { padding-bottom: 320px; }
-@media (min-width: 700px) { .osk { --kw: min(64px, calc((100vw - 14px - 9 * var(--gap)) / 10)); } .osk-key { height: 52px; } }
+body.osk-open .wrap { padding-bottom: var(--oskh, 320px); }
+/* Tablet/iPad: große Tasten über die ganze Breite (wie die iPad-Tastatur) */
+@media (min-width: 700px) {
+  .osk { --gap: 9px; --kw: min(104px, calc((100vw - 24px - 9 * var(--gap)) / 10)); padding: 0 12px calc(14px + env(safe-area-inset-bottom)) 12px; }
+  .osk-key { height: 62px; font-size: 27px; border-radius: 7px; }
+  .osk-row { margin-bottom: 10px; }
+  .osk-r2 .osk-fn, .osk-r3 .osk-fn { font-size: 19px; }
+}
 
 /* ---------- Lehreransicht ---------- */
 .topbar { background: #fff; border-bottom: 1px solid var(--line); padding: 10px 16px; display: flex; gap: 10px; align-items: center; }
@@ -232,3 +240,5 @@ td textarea { min-width: 180px; font-size: .85rem; padding: 4px; }
   table { font-size: 10pt; }
   th, td { border-bottom: 1px solid #bbb; }
 }
+/* Buchstabenseite: Platz für ' und . neben der Leertaste */
+.osk[data-page="abc"] .osk-r3 .osk-123, .osk[data-page="abc"] .osk-r3 .osk-enter { flex-basis: calc(var(--kw) * 2.1); }

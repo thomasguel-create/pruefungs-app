@@ -265,9 +265,12 @@
   }
 
   // ---------- Vollbild ----------
-  function fsSupported() { const d = document.documentElement; return !!(d.requestFullscreen || d.webkitRequestFullscreen); }
+  // iPhone/iPad: Vollbild fliegt beim Antippen eines Feldes raus → dort kein Vollbild (Fehlalarme), stattdessen Fenstergröße prüfen
+  const APPLE_TOUCH = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 0);
+  function fsSupported() { const d = document.documentElement; return !APPLE_TOUCH && !!(d.requestFullscreen || d.webkitRequestFullscreen); }
   function inFs() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
   function requestFs() {
+    if (APPLE_TOUCH) return;
     const d = document.documentElement;
     try {
       if (d.requestFullscreen) d.requestFullscreen().catch(() => { });
@@ -721,12 +724,13 @@
         if (!examActive()) return;
         const d = dims();
         if (d[0] >= base[0] && d[1] >= base[1]) { base = d; shrunk = false; return; }   // größer geworden: neue Basis
-        const small = d[0] < base[0] * 0.8 || d[1] < base[1] * 0.75;
+        // Splitscreen macht das Fenster schmaler; nur niedriger (Adressleiste, Symbolleiste) zählt erst ab 40 %
+        const small = d[0] < base[0] * 0.8 || d[1] < base[1] * 0.6;
         if (small && !shrunk) {
           shrunk = true;
           pushEvent('resize', { d: { von: base[2] + '×' + base[3], auf: d[2] + '×' + d[3] } });
           scheduleSync(0);
-        } else if (!small && d[0] >= base[0] * 0.95 && d[1] >= base[1] * 0.9) shrunk = false;
+        } else if (!small && d[0] >= base[0] * 0.95 && d[1] >= base[1] * 0.8) shrunk = false;
       }, 800);
     });
     window.addEventListener('online', () => { if (examActive()) { pushEvent('online'); scheduleSync(0); } });

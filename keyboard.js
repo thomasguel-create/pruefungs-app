@@ -9,7 +9,7 @@
       ['q', 'w', 'e', 'r', 't', 'z', 'u', 'i', 'o', 'p'],
       ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
       ['#shift', 'y', 'x', 'c', 'v', 'b', 'n', 'm', '#back'],
-      ['#123', '#space', '#enter']
+      ['#123', "'", '#space', '.', '#enter']
     ],
     num: [
       ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
@@ -63,10 +63,33 @@
     const el = target, p = Math.max(0, Math.min(el.value.length, (el.selectionStart ?? 0) + d));
     el.setSelectionRange(p, p);
   }
+  function kbTop() { return kb && !kb.classList.contains('hidden') ? kb.getBoundingClientRect().top : window.innerHeight; }
+  // Feld (und möglichst die ganze Aufgabe darüber) oberhalb der Tastatur zeigen
+  function reveal(el) {
+    if (!el || !kb) return;
+    document.body.style.setProperty('--oskh', Math.ceil(kb.getBoundingClientRect().height + 40) + 'px');
+    const top = kbTop(), r = el.getBoundingClientRect();
+    const box = (el.closest && el.closest('.item')) || el, br = box.getBoundingClientRect();
+    if (el.tagName === 'TEXTAREA') {
+      el.style.maxHeight = Math.max(120, top - 110) + 'px';   // Textfeld passt über die Tastatur
+      const rr = el.getBoundingClientRect();
+      if (rr.top < 50 || rr.bottom > top - 10) window.scrollBy(0, rr.top - 60);
+      return;
+    }
+    let dy = 0;
+    if (r.bottom > top - 12) dy = r.bottom - top + 24;            // Feld unter der Tastatur → hochschieben
+    if (br.top - dy < 50 && br.height < top - 80) dy = br.top - 50; // Aufgabentext oben nicht abschneiden
+    else if (r.top - dy < 50) dy = r.top - 60;
+    if (Math.abs(dy) > 2) window.scrollBy(0, dy);
+  }
   function keepVisible() {
-    if (!target || !kb || target.tagName === 'TEXTAREA') return;
-    const r = target.getBoundingClientRect(), top = kb.getBoundingClientRect().top;
-    if (r.bottom > top - 8 && target.tagName !== 'TEXTAREA') window.scrollBy(0, r.bottom - top + 24);
+    if (!target || !kb) return;
+    if (target.tagName === 'TEXTAREA') {
+      if (target.selectionEnd === target.value.length) target.scrollTop = target.scrollHeight; // beim Schreiben am Ende mitlaufen
+      return;
+    }
+    const r = target.getBoundingClientRect(), top = kbTop();
+    if (r.bottom > top - 8) window.scrollBy(0, r.bottom - top + 24);
   }
 
   // ---------- Tastatur aufbauen ----------
@@ -97,6 +120,10 @@
     const title = document.createElement('div');
     title.className = 'osk-title';
     title.textContent = 'Prüfungs-Tastatur';
+    const hideBtn = document.createElement('div');
+    hideBtn.className = 'osk-hide';
+    hideBtn.textContent = 'ausblenden ▾';
+    title.append(hideBtn);
     kb.replaceChildren(title);
     PAGES[page].forEach((row, ri) => {
       const r = document.createElement('div');
@@ -146,6 +173,8 @@
       return bd <= 40 * 40 ? best : null;
     }
     kb.addEventListener('pointerdown', e => {
+      if (e.target.closest && e.target.closest('.osk-hide')) { const t = target; hide(); if (t) t.blur(); return; }
+      if (e.target.closest && e.target.closest('.osk-title')) return;
       const b = keyAt(e.clientX, e.clientY); if (!b) return;
       const k = b.dataset.k;
       flushSpaces(e.pointerId); // noch gedrückte Leertaste zuerst schreiben
@@ -157,7 +186,8 @@
         backspace(); t.done = true;
         t.holdT = setTimeout(() => { t.repT = setInterval(backspace, 70); }, 450);
       } else if (k === '#space') {
-        t.holdT = setTimeout(() => { if (!t.done) { t.trackpad = true; b.classList.add('track'); } }, 350);
+        t.x0 = e.clientX;
+        t.holdT = setTimeout(() => { if (!t.done) t.holdReady = true; }, 350);
       } else if (page === 'abc' && VARIANTS[k]) {
         // a/o/u/s: erst beim Loslassen schreiben; lange gedrückt = Umlaut
         t.deferred = true;
@@ -173,7 +203,9 @@
     });
     kb.addEventListener('pointermove', e => {
       const t = touches.get(e.pointerId);
-      if (!t || !t.trackpad) return;
+      if (!t) return;
+      if (t.k === '#space' && t.holdReady && !t.trackpad && Math.abs(e.clientX - t.x0) > 12) { t.trackpad = true; t.x = e.clientX; t.b.classList.add('track'); }
+      if (!t.trackpad) return;
       t.acc += e.clientX - t.x; t.x = e.clientX;
       while (Math.abs(t.acc) >= 10) { moveCaret(t.acc > 0 ? 1 : -1); t.acc -= t.acc > 0 ? 10 : -10; }
     });
@@ -225,7 +257,7 @@
     const list = [...fields].filter(f => document.body.contains(f) && f.dataset.oskMode === 'gap');
     list.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1);
     const i = list.indexOf(target);
-    if (i >= 0 && i < list.length - 1) { list[i + 1].focus(); list[i + 1].scrollIntoView({ block: 'center' }); }
+    if (i >= 0 && i < list.length - 1) { list[i + 1].focus(); }
     else if (target) target.blur();
   }
 
@@ -236,12 +268,10 @@
     page = el.dataset.oskPage || 'abc'; shift = 0; render();
     kb.classList.remove('hidden');
     document.body.classList.add('osk-open');
-    setTimeout(() => {
-      const r = el.getBoundingClientRect(), top = kb.getBoundingClientRect().top;
-      if (r.bottom > top - 8 || r.top < 60) el.scrollIntoView({ block: el.tagName === 'TEXTAREA' ? 'start' : 'center' });
-    }, 30);
+    requestAnimationFrame(() => setTimeout(() => reveal(el), 20));
   }
   function hide() {
+    if (target && target.tagName === 'TEXTAREA') target.style.maxHeight = '';
     target = null;
     if (kb) kb.classList.add('hidden');
     document.body.classList.remove('osk-open');
@@ -255,6 +285,7 @@
     el.setAttribute('virtualkeyboardpolicy', 'manual');
     fields.add(el);
     el.addEventListener('focus', () => show(el));
+    el.addEventListener('pointerdown', () => { if (document.activeElement === el && kb && kb.classList.contains('hidden')) show(el); });
     el.addEventListener('blur', () => setTimeout(() => { if (!fields.has(document.activeElement)) hide(); }, 60));
     return true;
   }

@@ -883,7 +883,7 @@
         leaves: a.leave_count, away: ret.reduce((x, r) => x + (r.duration_ms || 0), 0),
         blur: e.filter(x => x.type === 'blur').length, paste: e.filter(x => x.type === 'paste' || x.type === 'copy').length,
         big: e.filter(x => x.type === 'big_input').length, reload: e.filter(x => x.type === 'reload').length,
-        fs: e.filter(x => x.type === 'fullscreen_exit').length, sw: e.filter(x => x.type === 'device_switch').length, e
+        fs: e.filter(x => x.type === 'fullscreen_exit').length, rs: e.filter(x => x.type === 'resize').length, off: e.filter(x => x.type === 'offline').length, sw: e.filter(x => x.type === 'device_switch').length, e
       };
     };
     let md = '# Auswertung: ' + cur.title + (cur.class_label ? ' (' + cur.class_label + ')' : '') + '\n\n';
@@ -894,13 +894,13 @@
       md += '- **' + it.n + '. ' + it.id + '** (' + it.type + (p ? ', ' + p + ' P.' : ', ohne Punkte') + '): ' + cell(it.prompt) + (solutionText(it) ? ' → Lösung: ' + solutionText(it) : '') + '\n';
     }
     md += '\n## Übersicht pro Schüler\n\n';
-    const head = ['Schüler', ...choice.map(c => cell(c.prompt)), 'Status', 'Punkte (/' + autoMax + ')', 'Verlassen', 'Zeit weg gesamt', 'Fokus kurz weg', 'Kopieren/Einfügen versucht', 'auffällige Eingaben', 'neu geladen', 'Gerätewechsel'];
+    const head = ['Schüler', ...choice.map(c => cell(c.prompt)), 'Status', 'Punkte (/' + autoMax + ')', 'Verlassen', 'Zeit weg gesamt', 'Fokus kurz weg', 'Kopieren/Einfügen versucht', 'auffällige Eingaben', 'Vollbild verlassen', 'Fenster verkleinert', 'offline', 'neu geladen', 'Gerätewechsel'];
     md += '| ' + head.join(' | ') + ' |\n|' + head.map(() => '---').join('|') + '|\n';
     for (const a of attempts) {
       const t = stat(a);
       const row = [who(a), ...choice.map(c => { const v = (a.answers || {})[c.id]; return typeof v === 'number' ? (c.options || [])[v] : '–'; }),
         a.status === 'submitted' ? 'abgegeben ' + fmtHM(a.submitted_at) + (a.late ? ' (nach Zeitende)' : '') : a.status,
-        a.auto_total == null ? '–' : String(a.auto_total).replace('.', ','), t.leaves, t.away ? sec(t.away) : '0', t.blur, t.paste, t.big, t.reload, t.sw];
+        a.auto_total == null ? '–' : String(a.auto_total).replace('.', ','), t.leaves, t.away ? sec(t.away) : '0', t.blur, t.paste, t.big, t.fs, t.rs, t.off, t.reload, t.sw];
       md += '| ' + row.map(cell).join(' | ') + ' |\n';
     }
     md += '\n## Antworten pro Schüler (Punkte in Klammern)\n\n';
@@ -911,8 +911,8 @@
         md += '- ' + it.n + '. ' + cell(answerText(it, (a.answers || {})[it.id], a)) + ' (' + (p == null ? '–' : String(p).replace('.', ',')) + '/' + itemMax(it) + ')\n';
       }
       const t = stat(a);
-      const log = t.e.filter(x => ['leave', 'return', 'blur', 'paste', 'copy', 'big_input', 'reload', 'device_switch'].includes(x.type))
-        .map(x => fmtT(x.client_time || x.server_time) + ' ' + x.type + (x.duration_ms != null ? ' ' + sec(x.duration_ms) : '') + (x.detail && x.detail.art ? ' (' + x.detail.art + ')' : '') + (x.detail && x.detail.kurz ? ' (sehr kurz)' : ''));
+      const log = t.e.filter(x => ['leave', 'return', 'blur', 'paste', 'copy', 'big_input', 'reload', 'device_switch', 'fullscreen_exit', 'resize', 'offline', 'online'].includes(x.type))
+        .map(x => fmtT(x.client_time || x.server_time) + ' ' + x.type + (x.duration_ms != null ? ' ' + sec(x.duration_ms) : '') + (x.detail && x.detail.art ? ' (' + x.detail.art + ')' : '') + (x.detail && x.detail.von ? ' (' + x.detail.von + ' → ' + x.detail.auf + ')' : '') + (x.detail && x.detail.kurz ? ' (sehr kurz)' : ''));
       if (log.length) md += '- Protokoll: ' + log.join('; ') + '\n';
       md += '\n';
     }
@@ -921,7 +921,7 @@
       for (const it of texts) {
         md += '### ' + it.n + '. ' + cell(it.prompt) + '\n\n';
         for (const a of attempts.filter(x => x.status !== 'new')) {
-          const v = ((a.answers || {})[it.id] || '').trim();
+          const v = String((a.answers || {})[it.id] ?? '').trim();
           const role = choice.length ? choice.map(c => { const x = (a.answers || {})[c.id]; return typeof x === 'number' ? (c.options || [])[x] : null; }).filter(Boolean).join(', ') : '';
           md += '- **' + who(a) + (role ? ' – ' + role : '') + ':** ' + (v ? cell(v) : '(leer)') + '\n';
         }

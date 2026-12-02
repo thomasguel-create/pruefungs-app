@@ -1,4 +1,4 @@
-/* Lehrer-Ansicht der Prüfungs-App */
+/* Lehrer-Ansicht von ExamHawk */
 (() => {
   'use strict';
   const CFG = window.APP_CONFIG;
@@ -107,7 +107,7 @@
 
   function topbar(...right) {
     return h('div', { class: 'topbar' },
-      h('span', { class: 'brand', text: 'Prüfungen' }),
+      h('span', { class: 'brand', text: 'ExamHawk 🦅' }),
       h('button', { class: 'secondary small', onclick: showExams }, 'Übersicht'),
       h('span', { class: 'spacer' }), ...right,
       h('button', { class: 'secondary small', onclick: async () => { await sb.auth.signOut(); showLogin(); } }, 'Abmelden'));
@@ -208,8 +208,11 @@
     online = !error; if (data) cur = data;
   }
   // Auffälligkeiten, die nicht als Verlassen zählen, aber auf der Kachel sichtbar sein sollen
-  const SUSP = ['fullscreen_exit', 'resize', 'paste', 'copy', 'big_input'];
-  let susp = {}; const prevSusp = {};
+  const SUSP = ['fullscreen_exit', 'resize', 'paste', 'copy', 'big_input', 'after_return'];
+  // Rote Alarme: deutet auf KI-Agent, Skript oder fremdes Gerät
+  const ALARM = ['automation', 'code_reuse', 'device_blocked', 'fast_typing'];
+  let susp = {}, alarm = {}, dev = {}; const prevSusp = {};
+  const devText = d => d ? (d.typ || '?') + (d.browser ? ' · ' + d.browser : '') + (d.auto ? ' · automatisiert' : '') : '';
   async function loadAttempts() {
     const { data, error } = await sb.from('attempts').select('*').eq('exam_id', cur.id).order('label');
     online = !error;
@@ -218,10 +221,14 @@
     if (ids.length) {
       const o = await sb.from('orphan_drafts').select('*').in('attempt_id', ids).order('received_at');
       orphans = o.data || [];
-      const ev = await sb.from('events').select('attempt_id,type').in('attempt_id', ids).in('type', SUSP);
-      susp = {};
-      for (const e of (ev.data || [])) (susp[e.attempt_id] = susp[e.attempt_id] || []).push(e.type);
-    } else { orphans = []; susp = {}; }
+      const ev = await sb.from('events').select('attempt_id,type,detail').in('attempt_id', ids).in('type', [...SUSP, ...ALARM, 'device']).order('server_time');
+      susp = {}; alarm = {}; dev = {};
+      for (const e of (ev.data || [])) {
+        if (e.type === 'device') dev[e.attempt_id] = e.detail;
+        else if (ALARM.includes(e.type)) (alarm[e.attempt_id] = alarm[e.attempt_id] || []).push(e);
+        else if (SUSP.includes(e.type)) (susp[e.attempt_id] = susp[e.attempt_id] || []).push(e.type);
+      }
+    } else { orphans = []; susp = {}; alarm = {}; dev = {}; }
   }
 
   const el = {};
@@ -303,8 +310,12 @@
       const dur = h('input', { type: 'number', min: '1', max: '600', value: cur.duration_minutes, disabled: !editable });
       const leave = h('select', { disabled: !editable },
         h('option', { value: 'warn', text: 'Hinweis an Schüler + bei dir hervorheben (Standard)' }),
-        h('option', { value: 'strict', text: 'Streng: ab dem 2. Verlassen automatisch sperren' }));
+        h('option', { value: 'strict', text: 'Streng: sperren ab 2. Verlassen, bei Splitscreen oder Alarm' }));
       leave.value = s.leave_mode || 'warn';
+      const devs = h('select', { disabled: !editable },
+        h('option', { value: 'all', text: 'Alle Geräte (auch Laptop)' }),
+        h('option', { value: 'mobile', text: 'Nur Handy und Tablet (schützt vor KI-Agenten am PC)' }));
+      devs.value = s.devices || 'all';
       const wr = h('select', { disabled: !editable },
         h('option', { value: 'digital', text: 'Writing digital' }), h('option', { value: 'paper', text: 'Writing auf Papier' }));
       wr.value = s.writing_mode || 'digital';
@@ -312,7 +323,7 @@
       const kbGap = h('input', { type: 'checkbox', disabled: !editable }); kbGap.checked = s.keyboard_gaps !== false;
       const kbWr = h('input', { type: 'checkbox', disabled: !editable }); kbWr.checked = !!s.keyboard_writing;
       const saveBtn = h('button', { class: 'small', disabled: !editable, onclick: async () => {
-        const settings = Object.assign({}, cur.settings, { leave_mode: leave.value, writing_mode: wr.value, aids: aids.value.trim(),
+        const settings = Object.assign({}, cur.settings, { devices: devs.value, leave_mode: leave.value, writing_mode: wr.value, aids: aids.value.trim(),
           keyboard_gaps: kbGap.checked, keyboard_writing: kbWr.checked });
         const { error } = await sb.from('exams').update({ duration_minutes: Number(dur.value), settings }).eq('id', cur.id);
         if (error) return alert('Fehler: ' + error.message);
@@ -321,6 +332,7 @@
       el.settings.replaceChildren(h('h3', { text: 'Einstellungen' + (editable ? '' : ' (nach dem Start gesperrt)') }),
         h('div', { class: 'row' }, h('span', { text: 'Bearbeitungszeit (Min.)' }), dur),
         h('div', { class: 'row', style: 'margin-top:6px' }, h('span', { text: 'Verlassen' }), leave),
+        h('div', { class: 'row', style: 'margin-top:6px' }, h('span', { text: 'Erlaubte Geräte' }), devs),
         h('div', { class: 'row', style: 'margin-top:6px' }, h('span', { text: 'Writing' }), wr),
         h('div', { class: 'row', style: 'margin-top:6px' }, h('span', { text: 'Erlaubte Hilfsmittel' }), aids),
         h('div', { class: 'row', style: 'margin-top:6px' }, h('span', { text: 'Eigene Tastatur (Handy/Tablet):' }),
@@ -382,8 +394,10 @@
     if (a.status === 'submitted') return { c: 'blue', t: 'abgegeben ' + fmtHM(a.submitted_at) };
     if (a.status === 'new') return { c: 'gray', t: 'nicht angemeldet' };
     if (cur.status === 'closed') return { c: 'amber', t: 'Abgabe ausstehend' };
-    if (a.status === 'paused') return { c: 'red', t: 'pausiert' };
+    const al = alarm[a.id] || [];
+    if (a.status === 'paused') return { c: 'red', t: 'pausiert' + (a.paused_by === 'alarm' ? ' (Alarm)' : a.paused_by === 'auto' ? ' (2× verlassen)' : '') };
     if (a.visibility === 'hidden' && a.hidden_since) return { c: 'red blink', t: 'weg seit ' + ago(a.hidden_since) };
+    if (al.length) return { c: 'red', t: '🚨 ' + (EV[al[al.length - 1].type] || 'Alarm') };
     const stale = a.last_seen && Date.now() - Date.parse(a.last_seen) > 30000;
     if (stale) return { c: 'amber', t: 'Verbindung unklar (' + ago(a.last_seen) + ')' };
     if (a.status === 'joined') return { c: 'gray', t: 'wartet auf Start' };
@@ -417,7 +431,7 @@
       if (prevLeave[a.id] != null && a.leave_count > prevLeave[a.id]) { flashUntil[a.id] = Date.now() + 8000; beep(); }
       else if (hidden && prevHidden[a.id] === false) beep();
       prevLeave[a.id] = a.leave_count; prevHidden[a.id] = hidden;
-      const sn = (susp[a.id] || []).length;
+      const sn = (susp[a.id] || []).length + (alarm[a.id] || []).length * 100;
       if (prevSusp[a.id] != null && sn > prevSusp[a.id]) { flashUntil[a.id] = Date.now() + 8000; beep(); }
       prevSusp[a.id] = sn;
     }
@@ -449,6 +463,7 @@
           (susp[a.id] || []).length ? h('span', { class: 'sbadge', title: [...new Set(susp[a.id])].map(t => EV[t] || t).join(', '), text: '⚠ ' + susp[a.id].length }) : null,
           h('div', { class: 'tnr', text: 'Nr. ' + a.label + (orph ? ' · ⚠' : '') + (a.late ? ' · spät' : '') }),
           h('div', { class: 'tname', text: nameOf(a) || '—' }),
+          dev[a.id] ? h('div', { class: 'tdev', text: devText(dev[a.id]) }) : null,
           h('div', { class: 'tst', text: st.t + (a.extra_minutes ? ' · +' + a.extra_minutes + ' Min.' : '') }));
         if (editSeats) {
           tile.addEventListener('dragstart', e => { dragging = a.id; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', a.id); } catch (x) { } });
@@ -476,7 +491,7 @@
         h('button', { class: (editSeats ? '' : 'secondary ') + 'small', onclick: () => { editSeats = !editSeats; renderTiles(); } }, editSeats ? 'Sitzplan fertig' : 'Sitzplan anordnen')),
       editSeats ? h('div', { class: 'row small muted', style: 'margin:6px 0' }, 'Kacheln mit der Maus auf einen anderen Platz ziehen. Spalten: ', colsIn) : null,
       attempts.length ? grid : h('p', { class: 'muted', text: 'Noch keine Codes erzeugt.' }),
-      h('p', { class: 'small muted', text: 'Rot blinkend: gerade nicht auf der Seite · Orange: war schon weg · Grün: schreibt · Blau: abgegeben · Zahl oben rechts: wie oft verlassen · ⚠ unten rechts: Auffälligkeit (Fenster verkleinert, Vollbild verlassen, Einfügen …; zählt nicht als Verlassen). Namen und Sitzplan bleiben nur in diesem Browser.' }));
+      h('p', { class: 'small muted', text: 'Rot blinkend: gerade nicht auf der Seite · Orange: war schon weg · Grün: schreibt · Blau: abgegeben · Zahl oben rechts: wie oft verlassen · ⚠ unten rechts: Auffälligkeit (Fenster verkleinert, Vollbild verlassen, Einfügen, nach Rückkehr geändert …; zählt nicht als Verlassen) · 🚨 Rot: Alarm (KI-Agent/automatisierter Browser, Code auf weiterem Gerät, unmenschliches Tippen). Namen und Sitzplan bleiben nur in diesem Browser.' }));
   }
 
   // ----- Namensliste: Codes automatisch erzeugen und zuweisen -----
@@ -610,8 +625,24 @@
     if (error) return alert('Fehler: ' + error.message);
     await refreshExam(); renderLive();
   }
-  async function togglePause(a) {
+  async function togglePause(a, confirmed) {
     const pausing = a.status !== 'paused';
+    if (!pausing && !confirmed) {
+      const { data } = await sb.from('events').select('*').eq('attempt_id', a.id).order('server_time', { ascending: false }).limit(12);
+      const rows = (data || []).filter(e => e.type !== 'device').reverse();
+      let ov = null;
+      ov = modal('Nr. ' + a.label + (nameOf(a) ? ' – ' + nameOf(a) : '') + ' freigeben?',
+        h('p', { class: 'small muted', text: 'Das ist zuletzt passiert (Uhrzeiten vom Gerät):' }),
+        rows.length ? h('table', null, rows.map(e => h('tr', { class: ALARM.includes(e.type) || e.type === 'after_return' ? 'alert' : '' },
+          h('td', { text: fmtT(e.client_time || e.server_time) }),
+          h('td', { text: (e.type === 'return' && e.detail && e.detail.kurz ? 'zurückgekehrt (sehr kurz)' : (EV[e.type] || e.type)) + (e.duration_ms ? ' · ' + Math.round(e.duration_ms / 1000) + ' s' : '') }),
+          h('td', { text: evExtra(e) })))) : h('p', { text: 'Keine Ereignisse.' }),
+        dev[a.id] ? h('p', { class: 'small', text: 'Gerät: ' + devText(dev[a.id]) }) : null,
+        h('div', { class: 'row', style: 'margin-top:10px' },
+          h('button', { onclick: () => { ov.remove(); togglePause(a, true); } }, 'Freigeben'),
+          h('button', { class: 'secondary', onclick: () => ov.remove() }, 'Gesperrt lassen')));
+      return;
+    }
     const { error } = await sb.from('attempts').update({ status: pausing ? 'paused' : 'active', paused_by: pausing ? 'teacher' : null }).eq('id', a.id);
     if (error) return alert('Fehler: ' + error.message);
     await loadAttempts(); renderLive();
@@ -637,8 +668,22 @@
     leave: 'Seite verlassen', return: 'zurückgekehrt', blur: 'kurz Fokus weg (nicht gezählt)', paste: 'Einfügen versucht',
     copy: 'Kopieren versucht', fullscreen_exit: 'Vollbild verlassen', big_input: 'auffällige Eingabe',
     offline: 'Verbindung weg', online: 'Verbindung wieder da', device_switch: 'Gerätewechsel durch Lehrkraft',
-    reload: 'Seite neu geladen (kurz, nicht gezählt)', resize: 'Fenster verkleinert'
+    reload: 'Seite neu geladen (kurz, nicht gezählt)', resize: 'Fenster verkleinert',
+    device: 'Gerät', automation: 'automatisierter Browser (KI-Agent?) abgewiesen', code_reuse: 'Code auf weiterem Gerät versucht',
+    device_blocked: 'nicht erlaubtes Gerät abgewiesen', fast_typing: 'unmenschlich schnelles Tippen', after_return: 'nach Rückkehr geändert'
   };
+  function evExtra(e) {
+    const d = e.detail || {};
+    if (e.type === 'device' || e.type === 'automation' || e.type === 'code_reuse' || e.type === 'device_blocked') return devText(d) + (d.w ? ' · ' + d.w + '×' + d.h : '');
+    if (e.type === 'resize') return (d.von || '') + ' → ' + (d.auf || '');
+    if (e.type === 'fast_typing') return (d.zeichen_pro_s || '?') + ' Zeichen/s';
+    if (e.type === 'after_return') {
+      const nr = {}; for (const it of allItems(cur)) nr[it.id] = it.n;
+      const f = [...new Set((d.felder || []).map(k => nr[k.replace(/__line$/, '')] || k))];
+      return 'nach ' + d.weg_s + ' s weg: in ' + d.nach_s + ' s ' + f.length + ' Aufgabe(n) geändert (Nr. ' + f.join(', ') + ')';
+    }
+    return Object.entries(d).filter(([k]) => k !== 'kurz').map(([, v]) => v).join(', ');
+  }
   async function showLog(a) {
     const { data, error } = await sb.from('events').select('*').eq('attempt_id', a.id).order('server_time');
     if (error) return alert('Fehler: ' + error.message);
@@ -649,15 +694,15 @@
       const t = e.client_time || e.server_time;
       const d = e.detail || {};
       const label = e.type === 'return' && d.kurz ? 'zurückgekehrt (sehr kurz, nicht gezählt)' : (EV[e.type] || e.type);
-      const extra = Object.entries(d).filter(([k]) => k !== 'kurz').map(([, v]) => v).join(', ');
+      const extra = evExtra(e);
       const dur = e.duration_ms == null ? '' : e.duration_ms < 1000 ? (e.duration_ms / 1000).toFixed(1).replace('.', ',') + ' s' : Math.round(e.duration_ms / 1000) + ' s';
-      rows.push([label, fmtT(t), dur, extra]);
+      rows.push([label, fmtT(t), dur, extra, ALARM.includes(e.type) || e.type === 'after_return']);
     }
     if (a.submitted_at) rows.push(['abgegeben', fmtT(a.submitted_at), '', a.late ? 'nach Zeitende (Gerätezeit ' + fmtT(a.late_client_time) + ')' : '']);
     modal('Protokoll Nr. ' + a.label,
       h('p', { class: 'small muted', text: 'Uhrzeiten vom Schülergerät, Reihenfolge nach Eingang beim Server.' }),
       h('table', null, h('tr', null, ['Ereignis', 'Uhrzeit', 'Dauer', 'Details'].map(t => h('th', { text: t }))),
-        rows.map(r => h('tr', { class: r[0] === 'Seite verlassen' ? 'alert' : '' }, r.map(c => h('td', { text: c }))))));
+        rows.map(r => h('tr', { class: r[0] === 'Seite verlassen' || r[4] ? 'alert' : '' }, r.slice(0, 4).map(c => h('td', { text: c }))))));
   }
   function showOrphans(a, list) {
     const items = allItems(cur);
@@ -883,7 +928,7 @@
         leaves: a.leave_count, away: ret.reduce((x, r) => x + (r.duration_ms || 0), 0),
         blur: e.filter(x => x.type === 'blur').length, paste: e.filter(x => x.type === 'paste' || x.type === 'copy').length,
         big: e.filter(x => x.type === 'big_input').length, reload: e.filter(x => x.type === 'reload').length,
-        fs: e.filter(x => x.type === 'fullscreen_exit').length, rs: e.filter(x => x.type === 'resize').length, off: e.filter(x => x.type === 'offline').length, sw: e.filter(x => x.type === 'device_switch').length, e
+        al: e.filter(x => ALARM.includes(x.type)).length, ar: e.filter(x => x.type === 'after_return').length, dv: (e.filter(x => x.type === 'device').pop() || {}).detail, fs: e.filter(x => x.type === 'fullscreen_exit').length, rs: e.filter(x => x.type === 'resize').length, off: e.filter(x => x.type === 'offline').length, sw: e.filter(x => x.type === 'device_switch').length, e
       };
     };
     let md = '# Auswertung: ' + cur.title + (cur.class_label ? ' (' + cur.class_label + ')' : '') + '\n\n';
@@ -894,13 +939,13 @@
       md += '- **' + it.n + '. ' + it.id + '** (' + it.type + (p ? ', ' + p + ' P.' : ', ohne Punkte') + '): ' + cell(it.prompt) + (solutionText(it) ? ' → Lösung: ' + solutionText(it) : '') + '\n';
     }
     md += '\n## Übersicht pro Schüler\n\n';
-    const head = ['Schüler', ...choice.map(c => cell(c.prompt)), 'Status', 'Punkte (/' + autoMax + ')', 'Verlassen', 'Zeit weg gesamt', 'Fokus kurz weg', 'Kopieren/Einfügen versucht', 'auffällige Eingaben', 'Vollbild verlassen', 'Fenster verkleinert', 'offline', 'neu geladen', 'Gerätewechsel'];
+    const head = ['Schüler', 'Gerät (erkannt)', ...choice.map(c => cell(c.prompt)), 'Status', 'Punkte (/' + autoMax + ')', 'Verlassen', 'Zeit weg gesamt', 'Fokus kurz weg', 'Kopieren/Einfügen versucht', 'auffällige Eingaben', 'Vollbild verlassen', 'Fenster verkleinert', 'offline', 'nach Rückkehr geändert', 'Alarme', 'neu geladen', 'Gerätewechsel'];
     md += '| ' + head.join(' | ') + ' |\n|' + head.map(() => '---').join('|') + '|\n';
     for (const a of attempts) {
       const t = stat(a);
-      const row = [who(a), ...choice.map(c => { const v = (a.answers || {})[c.id]; return typeof v === 'number' ? (c.options || [])[v] : '–'; }),
+      const row = [who(a), devText(t.dv) || '–', ...choice.map(c => { const v = (a.answers || {})[c.id]; return typeof v === 'number' ? (c.options || [])[v] : '–'; }),
         a.status === 'submitted' ? 'abgegeben ' + fmtHM(a.submitted_at) + (a.late ? ' (nach Zeitende)' : '') : a.status,
-        a.auto_total == null ? '–' : String(a.auto_total).replace('.', ','), t.leaves, t.away ? sec(t.away) : '0', t.blur, t.paste, t.big, t.fs, t.rs, t.off, t.reload, t.sw];
+        a.auto_total == null ? '–' : String(a.auto_total).replace('.', ','), t.leaves, t.away ? sec(t.away) : '0', t.blur, t.paste, t.big, t.fs, t.rs, t.off, t.ar, t.al, t.reload, t.sw];
       md += '| ' + row.map(cell).join(' | ') + ' |\n';
     }
     md += '\n## Antworten pro Schüler (Punkte in Klammern)\n\n';
@@ -911,8 +956,8 @@
         md += '- ' + it.n + '. ' + cell(answerText(it, (a.answers || {})[it.id], a)) + ' (' + (p == null ? '–' : String(p).replace('.', ',')) + '/' + itemMax(it) + ')\n';
       }
       const t = stat(a);
-      const log = t.e.filter(x => ['leave', 'return', 'blur', 'paste', 'copy', 'big_input', 'reload', 'device_switch', 'fullscreen_exit', 'resize', 'offline', 'online'].includes(x.type))
-        .map(x => fmtT(x.client_time || x.server_time) + ' ' + x.type + (x.duration_ms != null ? ' ' + sec(x.duration_ms) : '') + (x.detail && x.detail.art ? ' (' + x.detail.art + ')' : '') + (x.detail && x.detail.von ? ' (' + x.detail.von + ' → ' + x.detail.auf + ')' : '') + (x.detail && x.detail.kurz ? ' (sehr kurz)' : ''));
+      const log = t.e.filter(x => ['leave', 'return', 'blur', 'paste', 'copy', 'big_input', 'reload', 'device_switch', 'fullscreen_exit', 'resize', 'offline', 'online', 'after_return', ...ALARM].includes(x.type))
+        .map(x => fmtT(x.client_time || x.server_time) + ' ' + x.type + (x.duration_ms != null ? ' ' + sec(x.duration_ms) : '') + (x.detail && x.detail.art ? ' (' + x.detail.art + ')' : '') + (['resize', 'after_return', 'fast_typing', ...ALARM].includes(x.type) ? ' (' + evExtra(x) + ')' : '') + (x.detail && x.detail.kurz ? ' (sehr kurz)' : ''));
       if (log.length) md += '- Protokoll: ' + log.join('; ') + '\n';
       md += '\n';
     }

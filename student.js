@@ -1,4 +1,4 @@
-/* Schülerseite der Prüfungs-App
+/* Schülerseite von ExamHawk
    Ablauf: Code → Gerätecheck → Regeln → Prüfung → Abgabe bestätigt */
 (() => {
   'use strict';
@@ -73,8 +73,27 @@
     code_used: 'Dieser Code wird schon auf einem anderen Gerät benutzt. Melde dich bei deiner Lehrkraft.',
     replaced: 'Dieser Zugang wurde von deiner Lehrkraft beendet (Gerätewechsel). Melde dich bei deiner Lehrkraft.',
     token_invalid: 'Dein Zugang ist nicht mehr gültig. Melde dich bei deiner Lehrkraft.',
-    exam_not_running: 'Die Prüfung wurde noch nicht gestartet.'
+    exam_not_running: 'Die Prüfung wurde noch nicht gestartet.',
+    device_not_allowed: 'Mit diesem Gerät oder Browser kannst du an dieser Prüfung nicht teilnehmen. Nimm dein Handy oder Tablet oder melde dich bei deiner Lehrkraft.'
   };
+
+  // Gerät beschreiben (für die Lehreransicht und die Einstellung „Erlaubte Geräte“)
+  function deviceInfo() {
+    const ua = navigator.userAgent, tp = navigator.maxTouchPoints || 0;
+    const coarse = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+    let typ = 'unbekannt';
+    if (/iPhone|iPod/.test(ua)) typ = 'iPhone';
+    else if (/iPad/.test(ua) || (/Macintosh/.test(ua) && tp > 0)) typ = 'iPad';
+    else if (/Android/.test(ua)) typ = /Mobile/.test(ua) ? 'Android-Handy' : 'Android-Tablet';
+    else if (/CrOS/.test(ua)) typ = 'Chromebook';
+    else if (/Windows/.test(ua)) typ = 'Windows-PC';
+    else if (/Macintosh/.test(ua)) typ = 'Mac';
+    else if (/Linux/.test(ua)) typ = 'Linux-PC';
+    const browser = /EdgA?|Edg\//.test(ua) ? 'Edge' : /CriOS|Chrome/.test(ua) ? 'Chrome' : /FxiOS|Firefox/.test(ua) ? 'Firefox' : /Safari/.test(ua) ? 'Safari' : 'anderer';
+    const touch = tp > 0 && coarse;
+    return { typ, browser, touch, mobile: touch && ['iPhone', 'iPad', 'Android-Handy', 'Android-Tablet'].includes(typ),
+      auto: navigator.webdriver === true, w: window.screen.width, h: window.screen.height };
+  }
 
   // ---------- DOM-Helfer ----------
   function h(tag, attrs, ...kids) {
@@ -159,7 +178,7 @@
       if (code.length !== 6) { err.textContent = 'Der Code hat 6 Zeichen.'; err.classList.remove('hidden'); return; }
       btn.disabled = true; btn.textContent = 'Prüfe …';
       try {
-        const p = await rpc('student_join', { p_code: code });
+        const p = await rpc('student_join', { p_code: code, p_device: deviceInfo() });
         if (p.error) { err.textContent = ERR[p.error] || p.error; err.classList.remove('hidden'); btn.disabled = false; btn.textContent = 'Weiter'; return; }
         S = { token: p.token, answers: {}, rev: 0, serverRev: 0, pending: [], leaves: 0 };
         delete p.token;
@@ -172,6 +191,7 @@
     btn.addEventListener('click', go);
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
     screen(h('div', { class: 'card' },
+      h('div', { class: 'brandline', text: 'ExamHawk 🦅' }),
       h('h1', { text: 'Prüfung' }),
       h('p', { text: 'Gib den Code von deinem Codezettel ein.' }),
       inp, err, h('div', { style: 'height:12px' }), btn));
@@ -588,6 +608,21 @@
   }
 
   // ---------- Verlassen erkennen ----------
+  // ≥ 25 Zeichen in sehr gleichmäßigem Takt, schneller als ~16 Zeichen/s → kein Mensch
+  const typed = []; let lastFast = 0;
+  function checkTyping(now, n) {
+    for (let i = 0; i < Math.min(n, 5); i++) typed.push(now);
+    while (typed.length > 25) typed.shift();
+    if (typed.length < 25 || now - lastFast < 60000) return;
+    const gaps = typed.slice(1).map((x, i) => x - typed[i]);
+    const avg = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+    const sd = Math.sqrt(gaps.reduce((a, g) => a + (g - avg) * (g - avg), 0) / gaps.length);
+    if (avg < 60 && sd < 25) {
+      lastFast = now;
+      pushEvent('fast_typing', { d: { zeichen_pro_s: Math.round(1000 / Math.max(avg, 1)) } });
+      scheduleSync(0);
+    }
+  }
   function examActive() { return S.phase === 'exam' && !!S.token && !S.submitted; }
 
   // Verlassen beginnt: Seite im Hintergrund (App-/Tab-Wechsel) oder Fokus mind. 2 s weg
@@ -596,7 +631,24 @@
   let blurTimer = null, awayKind = null;
   const BLUR_ART = 'Fokus weg (Kontrollzentrum, Mitteilungen oder anderes Fenster)';
 
+  // Was ändert sich in der ersten Minute nach einer Rückkehr? (Hinweis für die Lehrkraft)
+  let watch = null;
+  function finishWatch() {
+    if (!watch) return;
+    const w = watch; watch = null; clearTimeout(w.timer);
+    const now = S.answers || {};
+    const keys = new Set([...Object.keys(now), ...Object.keys(w.before)]);
+    const changed = [...keys].filter(k => JSON.stringify(now[k] ?? null) !== JSON.stringify(w.before[k] ?? null));
+    if (changed.length) pushEvent('after_return', { d: { weg_s: Math.round(w.weg / 1000), nach_s: Math.round((Date.now() - w.start) / 1000), felder: changed.slice(0, 40) } });
+  }
+  function startWatch(ms) {
+    finishWatch();
+    watch = { start: Date.now(), weg: ms, before: JSON.parse(JSON.stringify(S.answers || {})), timer: null };
+    watch.timer = setTimeout(() => { finishWatch(); scheduleSync(0); }, 60000);
+  }
+
   function startAway(kind, startTs, detail) {
+    finishWatch();
     away = true; awayStart = startTs; awayKind = kind; blurStart = 0;
     const ev = pushEvent('leave', detail ? { d: detail } : null);
     ev.t = new Date(startTs).toISOString(); saveNow();
@@ -614,7 +666,7 @@
       pushEvent('return', { ms, d: { kurz: true } }); // sehr kurz (z. B. Bildschirm-Flackern) → zählt nicht
     } else {
       pushEvent('return', { ms });
-      if (examActive()) showLeaveWarning();
+      if (examActive()) { startWatch(ms); showLeaveWarning(); }
     }
     scheduleSync(0);
   }
@@ -705,6 +757,7 @@
         e.preventDefault(); pushEvent('paste'); toast('Einfügen ist in der Prüfung gesperrt.'); return;
       }
       const now = Date.now();
+      if (t === 'insertText' && e.data) checkTyping(now, e.data.length);
       if (now - lastBigInput < 5000) return;
       if (t === 'insertReplacementText') { lastBigInput = now; pushEvent('big_input', { d: { art: 'Wort ersetzt (Autokorrektur/Vorschlag)' } }); }
       else if (t === 'insertText' && e.data && e.data.length >= 12) { lastBigInput = now; pushEvent('big_input', { d: { art: 'viel Text auf einmal', zeichen: e.data.length } }); }

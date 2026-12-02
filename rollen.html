@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Rollenkarten Beta-Test</title>
+<title>ExamHawk – Rollenkarten</title>
 <style>
   body { font-family: Cambria, Georgia, serif; color: #1c1c1c; margin: 0; background: #f6f6f4; }
   .bar { font-family: -apple-system, Helvetica, Arial, sans-serif; padding: 16px; background: #fff; border-bottom: 1px solid #ddd; }
@@ -43,12 +43,12 @@
     <p>Versuch, Hilfe zu bekommen, ohne dass Herr Gül es merkt: andere Apps, KI, Übersetzer, zweites Handy, Screenshot … Sei kreativ!</p>
     <p class="log">Extrablatt: <b>Uhrzeit · Was gemacht? · Gemerkt? (ja / nein)</b></p>
     <p class="limits"><b>Grenzen:</b> keine fremden Codes, nicht abschauen – nur Tricks mit dem Gerät.</p>
-    <p class="foot">Beta-Test Prüfungs-App · Karte nicht zeigen</p>`;
+    <p class="foot">Beta-Test ExamHawk · Karte nicht zeigen</p>`;
   const FAIR = `<div class="stripe"></div><div class="role">FAIR-SPIELER</div>
     <p>Schreib den Test ehrlich, so gut du kannst.</p>
     <p class="log">Schreib auf deinem Extrablatt auf: <b>Uhrzeit · Was ist passiert? · Wurdest du fälschlich verdächtigt? (ja / nein)</b></p>
     <p>Notier auch, was dich an der App stört oder nicht funktioniert.</p>
-    <p class="foot">Beta-Test Prüfungs-App · Karte nicht zeigen</p>`;
+    <p class="foot">Beta-Test ExamHawk · Karte nicht zeigen</p>`;
   function build() {
     const n = Math.max(2, Math.min(40, parseInt(document.getElementById('n').value, 10) || 24));
     const cheat = Math.ceil(n * 2 / 3), fair = n - cheat;

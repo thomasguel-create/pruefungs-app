@@ -1,4 +1,4 @@
-# Prüfungs-App
+# ExamHawk 🦅 (Prüfungs-App)
 
 Digitale Englisch-Klassenarbeiten auf eigenen Geräten (BYOD), ohne Installation.
 

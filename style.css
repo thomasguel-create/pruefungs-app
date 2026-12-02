@@ -253,3 +253,12 @@ td textarea { min-width: 180px; font-size: .85rem; padding: 4px; }
 .shield h2 { margin: 0 0 10px; font-size: 1.5rem; }
 .shield p { margin: 0; font-size: 1.05rem; line-height: 1.4; opacity: .95; }
 body.shielded .wrap, body.shielded .osk { visibility: hidden; }
+
+/* Startfreigabe: Kennwort am Platz */
+.admit { margin: 14px 0; padding: 14px; border-radius: 14px; background: #fff6e0; border: 2px solid #ef9f27; text-align: center; }
+.admit.done { background: #eaf3de; border-color: #97c459; }
+.admit-label { font-size: .85rem; text-transform: uppercase; letter-spacing: .08em; color: #854f0b; }
+.admit-code { font-size: 3.4rem; font-weight: 800; letter-spacing: .12em; line-height: 1.1; margin: 4px 0; font-family: ui-monospace, Menlo, monospace; }
+.admit-hint { font-size: .9rem; }
+.admit-ok { font-weight: 700; color: #27500a; }
+.tile .tconfirm { font-family: ui-monospace, Menlo, monospace; font-weight: 800; font-size: 1.2rem; letter-spacing: .08em; }

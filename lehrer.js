@@ -59,7 +59,8 @@
     document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
   function csv(rows) {
-    const q = v => { const s = v == null ? '' : String(v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    // Schutz vor Formeln in Excel: Schülertexte, die mit = + - @ beginnen, als Text kennzeichnen
+    const q = v => { let s = v == null ? '' : String(v); if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+([.,]\d+)?$/.test(s)) s = "'" + s; return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
     return '﻿' + rows.map(r => r.map(q).join(';')).join('\r\n');
   }
   function printHtml(nodes) {
@@ -208,7 +209,7 @@
     online = !error; if (data) cur = data;
   }
   // Auffälligkeiten, die nicht als Verlassen zählen, aber auf der Kachel sichtbar sein sollen
-  const SUSP = ['fullscreen_exit', 'resize', 'paste', 'copy', 'big_input', 'after_return'];
+  const SUSP = ['fullscreen_exit', 'resize', 'paste', 'copy', 'big_input'];
   // Rote Alarme: deutet auf KI-Agent, Skript oder fremdes Gerät
   const ALARM = ['automation', 'code_reuse', 'device_blocked', 'fast_typing'];
   let susp = {}, alarm = {}, dev = {}; const prevSusp = {};
@@ -317,6 +318,14 @@
         h('option', { value: 'all', text: 'Alle Geräte (auch Laptop)' }),
         h('option', { value: 'mobile', text: 'Nur Handy und Tablet (schützt vor KI-Agenten am PC)' }));
       devs.value = s.devices || 'all';
+      const adm = h('select', { disabled: !editable },
+        h('option', { value: 'on', text: 'An: Kennwort am Platz prüfen, dann freigeben (empfohlen)' }),
+        h('option', { value: 'off', text: 'Aus: Aufgaben sofort nach dem Code (nur für Übungen)' }));
+      adm.value = s.admit || 'on';
+      const apo = h('select', { disabled: !editable },
+        h('option', { value: 'on', text: 'halbe Punkte (z. B. „doesnt“)' }),
+        h('option', { value: 'off', text: 'keine Punkte' }));
+      apo.value = s.apostrophe_half || 'on';
       const wr = h('select', { disabled: !editable },
         h('option', { value: 'digital', text: 'Writing digital' }), h('option', { value: 'paper', text: 'Writing auf Papier' }));
       wr.value = s.writing_mode || 'digital';
@@ -324,7 +333,7 @@
       const kbGap = h('input', { type: 'checkbox', disabled: !editable }); kbGap.checked = s.keyboard_gaps !== false;
       const kbWr = h('input', { type: 'checkbox', disabled: !editable }); kbWr.checked = !!s.keyboard_writing;
       const saveBtn = h('button', { class: 'small', disabled: !editable, onclick: async () => {
-        const settings = Object.assign({}, cur.settings, { devices: devs.value, leave_mode: leave.value, writing_mode: wr.value, aids: aids.value.trim(),
+        const settings = Object.assign({}, cur.settings, { admit: adm.value, apostrophe_half: apo.value, devices: devs.value, leave_mode: leave.value, writing_mode: wr.value, aids: aids.value.trim(),
           keyboard_gaps: kbGap.checked, keyboard_writing: kbWr.checked });
         const { error } = await sb.from('exams').update({ duration_minutes: Number(dur.value), settings }).eq('id', cur.id);
         if (error) return alert('Fehler: ' + error.message);
@@ -333,7 +342,9 @@
       el.settings.replaceChildren(h('h3', { text: 'Einstellungen' + (editable ? '' : ' (nach dem Start gesperrt)') }),
         h('div', { class: 'row' }, h('span', { text: 'Bearbeitungszeit (Min.)' }), dur),
         h('div', { class: 'row', style: 'margin-top:6px' }, h('span', { text: 'Verlassen' }), leave),
+        h('div', { class: 'row', style: 'margin-top:6px' }, h('span', { text: 'Startfreigabe' }), adm),
         h('div', { class: 'row', style: 'margin-top:6px' }, h('span', { text: 'Erlaubte Geräte' }), devs),
+        h('div', { class: 'row', style: 'margin-top:6px' }, h('span', { text: 'Nur Apostroph fehlt' }), apo),
         h('div', { class: 'row', style: 'margin-top:6px' }, h('span', { text: 'Writing' }), wr),
         h('div', { class: 'row', style: 'margin-top:6px' }, h('span', { text: 'Erlaubte Hilfsmittel' }), aids),
         h('div', { class: 'row', style: 'margin-top:6px' }, h('span', { text: 'Eigene Tastatur (Handy/Tablet):' }),
@@ -401,7 +412,8 @@
     if (al.length) return { c: 'red', t: '🚨 ' + (EV[al[al.length - 1].type] || 'Alarm') };
     const stale = a.last_seen && Date.now() - Date.parse(a.last_seen) > 30000;
     if (stale) return { c: 'amber', t: 'Verbindung unklar (' + ago(a.last_seen) + ')' };
-    if (a.status === 'joined') return { c: 'gray', t: 'wartet auf Start' };
+    if (a.status === 'joined' && needAdmit() && !a.admitted) return { c: 'amber', t: 'wartet auf Freigabe', confirm: a.confirm_code };
+    if (a.status === 'joined') return { c: 'gray', t: 'freigegeben, wartet auf Start' };
     if (a.leave_count > 0) return { c: 'amber', t: 'schreibt (war weg)' };
     const sl = susp[a.id] || [];
     if (sl.length) return { c: 'amber', t: 'schreibt (' + (EV[sl[sl.length - 1]] || 'auffällig') + ')' };
@@ -465,11 +477,12 @@
           h('div', { class: 'tnr', text: 'Nr. ' + a.label + (orph ? ' · ⚠' : '') + (a.late ? ' · spät' : '') }),
           h('div', { class: 'tname', text: nameOf(a) || '—' }),
           dev[a.id] ? h('div', { class: 'tdev', text: devText(dev[a.id]) }) : null,
+          st.confirm ? h('div', { class: 'tconfirm', text: st.confirm }) : null,
           h('div', { class: 'tst', text: st.t + (a.extra_minutes ? ' · +' + a.extra_minutes + ' Min.' : '') }));
         if (editSeats) {
           tile.addEventListener('dragstart', e => { dragging = a.id; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', a.id); } catch (x) { } });
           tile.addEventListener('dragend', () => { setTimeout(() => { if (dragging) { dragging = null; renderTiles(); } }, 50); });
-        } else tile.addEventListener('click', () => tileMenu(a));
+        } else tile.addEventListener('click', () => (a.status === 'joined' && needAdmit() && !a.admitted) ? admitDialog(a) : tileMenu(a));
         cell.append(tile);
       }
       grid.append(cell);
@@ -492,7 +505,7 @@
         h('button', { class: (editSeats ? '' : 'secondary ') + 'small', onclick: () => { editSeats = !editSeats; renderTiles(); } }, editSeats ? 'Sitzplan fertig' : 'Sitzplan anordnen')),
       editSeats ? h('div', { class: 'row small muted', style: 'margin:6px 0' }, 'Kacheln mit der Maus auf einen anderen Platz ziehen. Spalten: ', colsIn) : null,
       attempts.length ? grid : h('p', { class: 'muted', text: 'Noch keine Codes erzeugt.' }),
-      h('p', { class: 'small muted', text: 'Rot blinkend: gerade nicht auf der Seite · Orange: war schon weg · Grün: schreibt · Blau: abgegeben · Zahl oben rechts: wie oft verlassen · ⚠ unten rechts: Auffälligkeit (Fenster verkleinert, Vollbild verlassen, Einfügen, nach Rückkehr geändert …; zählt nicht als Verlassen) · 🚨 Rot: Alarm (KI-Agent/automatisierter Browser, Code auf weiterem Gerät, unmenschliches Tippen). Namen und Sitzplan bleiben nur in diesem Browser.' }));
+      h('p', { class: 'small muted', text: 'Rot blinkend: gerade nicht auf der Seite · Orange: war schon weg · Grün: schreibt · Blau: abgegeben · Zahl oben rechts: wie oft verlassen · ⚠ unten rechts: Auffälligkeit (Fenster verkleinert, Vollbild verlassen, Einfügen …; zählt nicht als Verlassen) · Orange mit Kennwort: wartet auf deine Freigabe am Platz (antippen) · 🚨 Rot: Alarm (KI-Agent/automatisierter Browser, Code auf weiterem Gerät, unmenschliches Tippen). Namen und Sitzplan bleiben nur in diesem Browser.' }));
   }
 
   // ----- Namensliste: Codes automatisch erzeugen und zuweisen -----
@@ -578,6 +591,24 @@
         a.status !== 'new' ? h('div', { class: 'small', text: '✓ angemeldet' }) : null))));
   }
 
+  const needAdmit = () => ((cur && cur.settings) || {}).admit !== 'off';
+  function admitDialog(a) {
+    let ov = null;
+    const go = async () => {
+      const { error } = await sb.from('attempts').update({ admitted: true }).eq('id', a.id);
+      if (error) return alert('Fehler: ' + error.message);
+      ov.remove(); await loadAttempts(); renderLive();
+    };
+    ov = modal('Nr. ' + a.label + (nameOf(a) ? ' – ' + nameOf(a) : '') + ' freigeben',
+      h('p', { text: 'Vergleiche das Kennwort auf dem Gerät am Platz mit diesem hier:' }),
+      h('div', { class: 'bigcode', text: a.confirm_code || '–' }),
+      dev[a.id] ? h('p', { class: 'small center', text: 'Gerät: ' + devText(dev[a.id]) }) : null,
+      h('p', { class: 'small muted', text: 'Erst nach der Freigabe bekommt das Gerät die Aufgaben. Stimmt das Kennwort nicht oder sitzt dort niemand, nicht freigeben.' }),
+      h('div', { class: 'row', style: 'margin-top:10px' },
+        h('button', { onclick: go }, 'Stimmt – freigeben'),
+        h('button', { class: 'secondary', onclick: () => { ov.remove(); tileMenu(a); } }, 'Weitere Optionen'),
+        h('button', { class: 'secondary', onclick: () => ov.remove() }, 'Abbrechen')));
+  }
   function tileMenu(a) {
     const orph = orphans.filter(o => o.attempt_id === a.id);
     const nm = h('input', { type: 'text', value: nameOf(a), placeholder: 'Name', style: 'width:220px' });
@@ -634,7 +665,7 @@
       let ov = null;
       ov = modal('Nr. ' + a.label + (nameOf(a) ? ' – ' + nameOf(a) : '') + ' freigeben?',
         h('p', { class: 'small muted', text: 'Das ist zuletzt passiert (Uhrzeiten vom Gerät):' }),
-        rows.length ? h('table', null, rows.map(e => h('tr', { class: ALARM.includes(e.type) || e.type === 'after_return' ? 'alert' : '' },
+        rows.length ? h('table', null, rows.map(e => h('tr', { class: ALARM.includes(e.type) ? 'alert' : '' },
           h('td', { text: fmtT(e.client_time || e.server_time) }),
           h('td', { text: (e.type === 'return' && e.detail && e.detail.kurz ? 'zurückgekehrt (sehr kurz)' : (EV[e.type] || e.type)) + (e.duration_ms ? ' · ' + Math.round(e.duration_ms / 1000) + ' s' : '') }),
           h('td', { text: evExtra(e) })))) : h('p', { text: 'Keine Ereignisse.' }),
@@ -671,7 +702,7 @@
     offline: 'Verbindung weg', online: 'Verbindung wieder da', device_switch: 'Gerätewechsel durch Lehrkraft',
     reload: 'Seite neu geladen (kurz, nicht gezählt)', resize: 'Fenster verkleinert',
     device: 'Gerät', automation: 'automatisierter Browser (KI-Agent?) abgewiesen', code_reuse: 'Code auf weiterem Gerät versucht',
-    device_blocked: 'nicht erlaubtes Gerät abgewiesen', fast_typing: 'unmenschlich schnelles Tippen', after_return: 'nach Rückkehr geändert'
+    device_blocked: 'nicht erlaubtes Gerät abgewiesen', fast_typing: 'unmenschlich schnelles Tippen', after_return: 'Änderungen nach Rückkehr (Hinweis)'
   };
   function evExtra(e) {
     const d = e.detail || {};
@@ -697,7 +728,7 @@
       const label = e.type === 'return' && d.kurz ? 'zurückgekehrt (sehr kurz, nicht gezählt)' : (EV[e.type] || e.type);
       const extra = evExtra(e);
       const dur = e.duration_ms == null ? '' : e.duration_ms < 1000 ? (e.duration_ms / 1000).toFixed(1).replace('.', ',') + ' s' : Math.round(e.duration_ms / 1000) + ' s';
-      rows.push([label, fmtT(t), dur, extra, ALARM.includes(e.type) || e.type === 'after_return']);
+      rows.push([label, fmtT(t), dur, extra, ALARM.includes(e.type)]);
     }
     if (a.submitted_at) rows.push(['abgegeben', fmtT(a.submitted_at), '', a.late ? 'nach Zeitende (Gerätezeit ' + fmtT(a.late_client_time) + ')' : '']);
     modal('Protokoll Nr. ' + a.label,

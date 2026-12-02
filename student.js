@@ -74,6 +74,8 @@
     replaced: 'Dieser Zugang wurde von deiner Lehrkraft beendet (Gerätewechsel). Melde dich bei deiner Lehrkraft.',
     token_invalid: 'Dein Zugang ist nicht mehr gültig. Melde dich bei deiner Lehrkraft.',
     exam_not_running: 'Die Prüfung wurde noch nicht gestartet.',
+    not_admitted: 'Deine Lehrkraft hat dich noch nicht freigegeben. Zeig ihr dein Kennwort.',
+    too_many: 'Zu viele falsche Codes in kurzer Zeit. Warte eine Minute und versuch es dann nochmal.',
     device_not_allowed: 'Mit diesem Gerät oder Browser kannst du an dieser Prüfung nicht teilnehmen. Nimm dein Handy oder Tablet oder melde dich bei deiner Lehrkraft.'
   };
 
@@ -232,11 +234,17 @@
     const btn = h('button', { class: 'big', disabled: true }, 'Prüfung beginnen');
     const wait = h('p', { class: 'msg warn' });
     const err = h('div', { class: 'msg err' + (msg ? '' : ' hidden'), text: msg || '' });
+    const admitBox = h('div', { class: 'admit' });
     function upd() {
       const running = S.payload.exam_status === 'running';
-      wait.textContent = running ? 'Die Prüfung läuft. Du kannst beginnen.' : 'Warte, bis deine Lehrkraft die Prüfung startet …';
-      wait.className = 'msg ' + (running ? 'ok' : 'warn');
-      btn.disabled = !(cb.checked && running);
+      const ok = S.payload.admitted !== false;
+      admitBox.replaceChildren(...(ok ? [h('div', { class: 'admit-ok', text: '✓ Von deiner Lehrkraft freigegeben' })]
+        : [h('div', { class: 'admit-label', text: 'Dein Kennwort' }), h('div', { class: 'admit-code', text: S.payload.confirm || '–' }),
+           h('div', { class: 'admit-hint', text: 'Zeig dieses Kennwort deiner Lehrkraft, wenn sie an deinen Platz kommt. Erst danach kannst du beginnen.' })]));
+      admitBox.classList.toggle('done', ok);
+      wait.textContent = !ok ? 'Warte auf die Freigabe durch deine Lehrkraft …' : running ? 'Die Prüfung läuft. Du kannst beginnen.' : 'Warte, bis deine Lehrkraft die Prüfung startet …';
+      wait.className = 'msg ' + (running && ok ? 'ok' : 'warn');
+      btn.disabled = !(cb.checked && running && ok);
     }
     cb.addEventListener('change', upd);
     btn.addEventListener('click', async () => {
@@ -245,6 +253,7 @@
       try {
         const r = await rpc('student_begin', { p_token: S.token });
         if (r.error === 'exam_not_running') { S.payload.exam_status = 'open'; btn.textContent = 'Prüfung beginnen'; upd(); return; }
+        if (r.error === 'not_admitted') { S.payload.admitted = false; btn.textContent = 'Prüfung beginnen'; upd(); return; }
         if (r.error) return fatal(r.error);
         clearInterval(waitPoll); waitPoll = null;
         await handlePayload(r);
@@ -268,6 +277,7 @@
     screen(h('div', { class: 'card' },
       h('h1', { text: p.title }),
       h('p', { class: 'muted', text: (p.class_label ? p.class_label + ' · ' : '') + 'Nr. ' + p.label + ' · ' + p.duration_minutes + ' Minuten' }),
+      admitBox,
       h('h2', { text: 'Regeln' }),
       h('ul', null, rules.map(r => h('li', { text: r }))),
       h('label', { class: 'check' }, cb, h('span', { text: 'Ich habe die Regeln gelesen.' })),
@@ -279,7 +289,13 @@
       try {
         const r = await rpc('student_sync', { p_token: S.token, p_answers: null, p_rev: S.rev || 0, p_events: [], p_client_now: nowIso(), p_visible: true });
         if (r.error) { clearInterval(waitPoll); return fatal(r.error); }
-        S.payload.exam_status = r.exam_status; S.payload.deadline = r.deadline; save(); upd();
+        S.payload.exam_status = r.exam_status; S.payload.deadline = r.deadline;
+        if (r.admitted && (!S.payload.admitted || !S.payload.content)) {
+          // freigegeben → jetzt erst die Aufgaben holen
+          const full = await rpc('student_resume', { p_token: S.token });
+          if (!full.error) { const ans = S.answers; Object.assign(S.payload, full); delete S.payload.answers; S.answers = ans; }
+        }
+        save(); upd();
       } catch (e) { }
     }, 3000);
   }

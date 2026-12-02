@@ -300,6 +300,7 @@
     } else info = 'Beendet' + (cur.closed_at ? ' um ' + fmtHM(cur.closed_at) + ' Uhr' : '') + '.';
     el.flow.replaceChildren(h('div', { class: 'row' }, h('strong', { text: 'Status: ' + STATUS[st] }), sys, h('span', { class: 'spacer' }), action),
       h('p', { class: 'muted small', text: info }),
+      st !== 'draft' || attempts.length ? h('div', { class: 'row' }, h('span', { class: 'spacer' }), h('button', { class: 'secondary small', onclick: resetExam }, 'Prüfung zurücksetzen …')) : null,
       h('p', { class: 'small' }, 'Link für Schüler: ', h('a', { href: STUDENT_URL, target: '_blank', text: STUDENT_URL })));
 
     // Einstellungen (nur vor dem Start änderbar)
@@ -883,6 +884,7 @@
         items.some(i => i.type === 'writing') ? h('button', { class: 'secondary small', onclick: exportWriting }, 'Texte (TXT)') : null,
         h('button', { class: 'secondary small', disabled: !sub.length, onclick: () => printReturn(sub) }, 'Alle Rückgabe-Fassungen drucken'),
         h('span', { class: 'spacer' }),
+        h('button', { class: 'secondary small', onclick: resetExam }, 'Prüfung zurücksetzen …'),
         h('button', { class: 'danger small', onclick: deleteExam }, 'Prüfungsdaten löschen'))),
       h('div', { class: 'card scroll' }, h('h3', { text: 'Ergebnisse (' + sub.length + ' abgegeben)' }),
         h('table', null, h('tr', null, ['Nr', 'Abgabe', 'Verlassen', 'Auto-Punkte', ...writing.map(w => 'Writing ' + w.n + '. (/' + itemMax(w) + ')'), 'Feedback', 'Gesamt', ''].map(t => h('th', { text: t }))), rows)),
@@ -1026,6 +1028,27 @@
         a.feedback ? h('div', null, h('strong', { text: 'Feedback: ' }), h('div', { style: 'white-space:pre-wrap', text: a.feedback })) : null);
     });
     printHtml(pages);
+  }
+
+  // Für Tests und Wiederholungen: Aufgaben bleiben, Eingaben (und auf Wunsch Codes) werden gelöscht
+  function resetExam() {
+    let ov = null;
+    const run = async keep => {
+      if (!confirm(keep ? 'Alle Antworten, Punkte und Protokolle dieser Prüfung löschen? Die Codes und Namen bleiben.\nDas kann nicht rückgängig gemacht werden.'
+                        : 'Alle Codes, Antworten, Punkte und Protokolle dieser Prüfung löschen?\nDas kann nicht rückgängig gemacht werden.')) return;
+      const { error } = await sb.rpc('teacher_reset_exam', { p_exam: cur.id, p_keep_codes: keep });
+      if (error) return alert('Fehler: ' + error.message);
+      if (!keep) { LS.set('names_' + cur.id, {}); LS.set('seat_' + cur.id, {}); }
+      ov.remove();
+      await refreshExam(); await loadAttempts(); tab = 'live'; renderExam();
+    };
+    ov = modal('Prüfung zurücksetzen',
+      h('p', { text: 'Die Aufgaben und Einstellungen bleiben erhalten, die Prüfung steht danach wieder auf „Entwurf“.' }),
+      h('p', { class: 'small muted', text: 'Tipp: Ergebnisse vorher unter „Auswertung“ exportieren, falls du sie noch brauchst.' }),
+      h('div', { class: 'row', style: 'margin-top:10px' },
+        h('button', { onclick: () => run(true) }, 'Eingaben löschen, Codes behalten'),
+        h('button', { class: 'danger', onclick: () => run(false) }, 'Alles löschen (auch Codes)'),
+        h('button', { class: 'secondary', onclick: () => ov.remove() }, 'Abbrechen')));
   }
 
   async function deleteExam() {
